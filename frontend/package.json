@@ -1,0 +1,14 @@
+{
+  "name": "starbot-push-config-plugin-frontend",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build-app.mjs",
+    "verify": "node verify.mjs"
+  },
+  "devDependencies": {
+    "element-ui": "2.15.14",
+    "vue": "2.6.14",
+    "vue-template-compiler": "2.6.14"
+  }
+}

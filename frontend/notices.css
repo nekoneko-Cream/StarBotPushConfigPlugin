@@ -1,0 +1,9 @@
+/* Notice blocks restyled to match the official StarBot Config Center palette */
+.roundDialog{border-radius:18px!important}
+.text-block{border:1px solid transparent;border-radius:12px;padding:12px 16px;margin:0 0 16px;font-size:13px;line-height:1.85}
+.text-block-title{font-weight:600;margin:0 0 4px;font-size:13px}
+.tip[data-v-52462c29]{background-color:#fffbf2;border-color:#f3e8d3;color:#8f7a58}
+.tip[data-v-52462c29] .text-block-title{color:#a66a18}
+.warning[data-v-29c86007]{background-color:#fff8e8;border-color:#efdbac;color:#946b29}
+.info[data-v-c44e4234]{background-color:#f6f3fb;border-color:#e3d8f1;color:#7f5fa8}
+.danger[data-v-50c79c04]{background-color:#fff3f5;border-color:#f4dce2;color:#c4687a}

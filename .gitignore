@@ -1,0 +1,8 @@
+target/
+frontend/node_modules/
+.idea/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db
+.push-config-editor/

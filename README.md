@@ -1,0 +1,53 @@
+# StarBotPushConfigPlugin (StarBot 3.0-beta12)
+
+专为官方 **StarBot 3.0-beta12**（`starbot-core:3.0.0.0`、`starbot-bilibili:1.0.0.0-beta`）开发的推送配置可视化管理、原生直播报告全景预览与 StarBot 2.0 自动转换插件。
+
+- **作者**：`Claude opus 5.5+Gemini 4 Neon`
+- **协议**：GNU Affero General Public License v3.0 ([LICENSE](LICENSE))
+
+## 核心功能
+
+1. **直接融入官方配置中心 (`/config`)，单一入口、零侵入**
+   - 零修改 `StarBotCore.jar`、零外部运行时依赖（无需下载额外 `plugins-lib`）。
+   - 直接复用官方 `/config` 登录密码、Bearer 鉴权与 Origin/Host 校验，在官方顶栏注入唯一的 **「推送配置」** 页签。
+   - 与官方配置中心一致的暖金风格与整页滚动体验，顶部快捷状态/操作栏常驻固定，同时完整保留直观的 **主播 → 推送目标 → 直接点击添加/编辑四类推送** 交互方式。
+2. **主播实时总览与快速筛选**
+   - 顶部展示 **在册主播（含停用）**、**正在直播**、**已启用主播** 三项统计，点击卡片即可快速筛选下方主播列表；同时支持按昵称 / UID / 群号 / QQ 搜索与一键折叠。
+   - 直播状态优先读取 StarBot 实时直播间连接状态，未连接时回退查询 B 站接口并缓存 60 秒；页签同步显示当前直播人数徽标。
+3. **根目录 StarBot 2.0 `推送配置.json` 自动检测转换 + 拖拽转换**
+   - **无需额外目录、无需备份**：将 StarBot 2.0 的 `推送配置.json` 直接放入 StarBot 根目录，插件在启动加载数据源前及运行期间自动转换为 3.0-beta12 格式写入 `datasource.json` 并删除原 2.0 文件，由 StarBot 官方自动热重载。
+   - 页面内置开关控制是否自动检测根目录 `推送配置.json` 及 2.0 格式 `datasource.json`，并支持**直接拖拽文件到页面自动转换载入**。
+   - 2.0 群推送中的 `{atall}` 自动转为 beta12 原生 `at_all: true` 开关并清理消息开头多余 `{atall}\n`；多机器人 2.0 配置自动弹窗提示填写各机器人发送平台映射。
+4. **完整适配 StarBot 3.0-beta12 推送规则与原生直播报告全景预览**
+   - 适配 beta12 `String` 类型长 UID / 群号（无损保留 16 位长 UID）、动态发现已注册发送平台与事件处理器。
+   - 支持开播推送（`at_all`、`message`、`reconnect_message`）、下播推送（`at_all`、`message`）、直播报告（全部 8 组 48 项设置，包含 beta12 新增的大航海开通类型按月/按人数分布图，自动清理 beta10 已移除的点赞/分享字段）、动态推送（`at_all`、`message`、`only_self_origin`、10 种动态类型白名单/黑名单），并无损保留自定义处理器。
+   - **原生直播报告预览与全屏全景总览**：直接调用已安装的 beta12 `BilibiliLiveReportPainter` 渲染真实 PNG 预览；点击「全屏预览」可进入整屏 **全景总览**（智能按空白缝隙分栏并排展示整份长报告，一屏看清全部模块），并支持切换「整张长图」「逐段细看」、浏览器全屏与图片下载。
+
+## 安装与使用
+
+1. 从 [Releases](https://github.com/nekoneko-Cream/StarBotPushConfigPlugin/releases) 下载 `starbot-push-config-plugin-1.0.0.jar`，放入 StarBot 3.0-beta12 的 `plugins/` 目录。
+2. 重启 StarBot，打开官方配置中心（默认 `http://127.0.0.1:7827/config`），登录后点击顶部 **「推送配置」** 即可使用（若浏览器缓存旧页请 `Ctrl+F5` 刷新）。
+3. 如需从 StarBot 2.0 迁移：
+   - 直接将 2.0 的 `推送配置.json` 放入 StarBot 根目录即可自动转换并生效；
+   - 或在「推送配置」页面直接把 `推送配置.json` 拖入转换区查看后再点击「保存并应用」。
+
+## 从源码构建
+
+### 构建插件 JAR（无需 Node）
+
+已预编译好的前端单页位于 `src/main/resources/push-config-ui/app.html`，直接使用 JDK 17+ 与 Maven 打包即可：
+
+```bash
+mvn -B clean package
+```
+
+产物位于 `target/starbot-push-config-plugin-1.0.0.jar`。
+
+### 重新编译前端页面（可选，需 Node 18+）
+
+```bash
+cd frontend
+npm install
+node build-app.mjs
+node verify.mjs
+```
