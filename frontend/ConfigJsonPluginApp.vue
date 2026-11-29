@@ -247,6 +247,9 @@ export default {
     if (this._liveDebounce) clearTimeout(this._liveDebounce)
     if (this._resizeObserver) this._resizeObserver.disconnect()
     if (this._mutationObserver) this._mutationObserver.disconnect()
+    if (this._modalObserver) this._modalObserver.disconnect()
+    if (this._wheelGuard) document.removeEventListener('wheel', this._wheelGuard)
+    if (this._modalRaf) cancelAnimationFrame(this._modalRaf)
     if (this._heightRaf) cancelAnimationFrame(this._heightRaf)
   },
   methods: {
@@ -265,8 +268,59 @@ export default {
         if (typeof MutationObserver !== 'undefined') {
           this._mutationObserver = new MutationObserver(() => this.scheduleReportHeight())
           this._mutationObserver.observe(this.$el, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class'] })
+          // Dialogs / message boxes are appended to <body>: watch them to lock the host page scroll
+          this._modalObserver = new MutationObserver(() => this.scheduleModalCheck())
+          this._modalObserver.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class'] })
         }
+        this.installWheelGuard()
       })
+    },
+    scheduleModalCheck () {
+      if (this._modalRaf) return
+      this._modalRaf = requestAnimationFrame(() => {
+        this._modalRaf = 0
+        this.checkModalState()
+      })
+    },
+    checkModalState () {
+      const wrappers = document.querySelectorAll('.el-dialog__wrapper, .el-message-box__wrapper')
+      let open = false
+      for (const el of wrappers) {
+        if (el.style.display !== 'none' && getComputedStyle(el).display !== 'none') {
+          open = true
+          break
+        }
+      }
+      if (open !== this._modalOpen) {
+        this._modalOpen = open
+        if (window.parent && window.parent !== window) {
+          window.parent.postMessage({ type: 'starbot-push-modal', open }, window.location.origin)
+        }
+      }
+    },
+    // While a dialog is open, never let wheel scrolling leak out of the scrollable area under the pointer
+    // (dialog body, dropdown list, textarea...). Without this the page behind the dialog would move.
+    installWheelGuard () {
+      if (this._wheelGuard) return
+      const scrollableY = el => {
+        if (!(el instanceof Element)) return false
+        const style = getComputedStyle(el)
+        return /(auto|scroll)/.test(style.overflowY) && el.scrollHeight > el.clientHeight + 1
+      }
+      this._wheelGuard = event => {
+        if (!this._modalOpen || event.ctrlKey) return
+        let el = event.target
+        while (el && el !== document.body && el !== document.documentElement) {
+          if (scrollableY(el)) {
+            const atTop = el.scrollTop <= 0
+            const atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 1
+            if ((event.deltaY < 0 && !atTop) || (event.deltaY > 0 && !atBottom)) return
+          }
+          el = el.parentElement
+        }
+        event.preventDefault()
+      }
+      document.addEventListener('wheel', this._wheelGuard, { passive: false })
     },
     scheduleReportHeight () {
       if (!this.embedded || this._heightRaf) return
@@ -300,6 +354,18 @@ export default {
       if (!msg || typeof msg !== 'object') return
       if (msg.type === 'starbot-push-embedded') {
         this.enableEmbeddedMode()
+      } else if (msg.type === 'starbot-push-modal-mode') {
+        const root = document.documentElement
+        if (msg.on) {
+          root.style.setProperty('--sb-vp-top', '0px')
+          root.style.setProperty('--sb-vp-height', Math.max(240, Number(msg.height) || window.innerHeight) + 'px')
+          const offset = Math.max(0, Number(msg.offset) || 0)
+          root.scrollTop = offset
+          document.body.scrollTop = offset
+        } else {
+          root.scrollTop = 0
+          document.body.scrollTop = 0
+        }
       } else if (msg.type === 'starbot-push-viewport') {
         const root = document.documentElement.style
         root.setProperty('--sb-vp-top', Math.max(0, Number(msg.top) || 0) + 'px')

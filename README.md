@@ -25,11 +25,21 @@
 
 ## 安装与使用
 
-1. 从 [Releases](https://github.com/nekoneko-Cream/StarBotPushConfigPlugin/releases) 下载 `starbot-push-config-plugin-1.0.0.jar`，放入 StarBot 3.0-beta12 的 `plugins/` 目录。
+1. 从 [Releases](https://github.com/nekoneko-Cream/StarBotPushConfigPlugin/releases) 下载 `starbot-push-config-plugin-1.0.1.jar`，放入 StarBot 3.0-beta12 的 `plugins/` 目录。
 2. 重启 StarBot，打开官方配置中心（默认 `http://127.0.0.1:7827/config`），登录后点击顶部 **「推送配置」** 即可使用（若浏览器缓存旧页请 `Ctrl+F5` 刷新）。
 3. 如需从 StarBot 2.0 迁移：
    - 直接将 2.0 的 `推送配置.json` 放入 StarBot 根目录即可自动转换并生效；
    - 或在「推送配置」页面直接把 `推送配置.json` 拖入转换区查看后再点击「保存并应用」。
+
+## 更新日志
+
+### v1.0.1
+- 修复：打开编辑弹窗（编辑主播、推送目标、开播/下播/动态推送、直播报告等）时，鼠标滚轮会连带滚动整个配置页面的问题；弹窗打开期间外层页面滚动会被锁定，滚轮只作用于鼠标所在区域。
+- 修复：动态推送「动态类型白名单 / 黑名单」下拉列表可能弹出到屏幕可视范围之外、无法滚动选择的问题；现在下拉列表会在可见区域内自动向上或向下展开，并可独立滚动。
+- 优化：弹窗上下留白与滚动条样式，与官方配置中心保持一致。
+
+### v1.0.0
+- 首个正式版本。
 
 ## 从源码构建
 
@@ -41,7 +51,7 @@
 mvn -B clean package
 ```
 
-产物位于 `target/starbot-push-config-plugin-1.0.0.jar`。
+产物位于 `target/starbot-push-config-plugin-1.0.1.jar`。
 
 ### 重新编译前端页面（可选，需 Node 18+）
 

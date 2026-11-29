@@ -76,6 +76,28 @@
     let viewportRaf = 0;
     let toolbarState = { state: 'pending', text: '正在连接 StarBot 配置管理接口…', busy: true, loaded: false, needsReload: false, canDiscard: false };
 
+    // ---------- Page scroll lock (while dialogs / fullscreen preview are open) ----------
+    // The editor iframe has no own scrollbar, so wheel events inside dialogs/dropdowns would otherwise
+    // chain to the official page and scroll everything behind the dialog.
+    const scrollLocks = new Set();
+
+    function setScrollLock(reason, on) {
+        if (on) scrollLocks.add(reason); else scrollLocks.delete(reason);
+        const html = document.documentElement;
+        if (scrollLocks.size > 0) {
+            if (!html.dataset.pcScrollLocked) {
+                const gap = window.innerWidth - html.clientWidth;
+                html.dataset.pcScrollLocked = 'true';
+                html.style.overflow = 'hidden';
+                if (gap > 0) document.body.style.paddingRight = gap + 'px';
+            }
+        } else if (html.dataset.pcScrollLocked) {
+            delete html.dataset.pcScrollLocked;
+            html.style.overflow = '';
+            document.body.style.paddingRight = '';
+        }
+    }
+
     // ---------- Top-window Fullscreen Live Report Overview Lightbox ----------
     const fsState = {
         el: null,
@@ -382,7 +404,7 @@
         fsState.mode = 'overview';
         fsState.zoom = 100;
         el.hidden = false;
-        document.documentElement.style.overflow = 'hidden';
+        setScrollLock('preview', true);
         requestAnimationFrame(() => {
             renderFsLightbox();
             el.focus();
@@ -393,7 +415,7 @@
         if (!fsState.open) return;
         fsState.open = false;
         if (fsState.el) fsState.el.hidden = true;
-        document.documentElement.style.overflow = '';
+        setScrollLock('preview', false);
         if (document.fullscreenElement && document.exitFullscreen) {
             document.exitFullscreen().catch(() => {});
         }
@@ -437,12 +459,47 @@
     function sendViewport() {
         viewportRaf = 0;
         if (!active || !frameEl || !frameReady) return;
+        if (modalMode) {
+            postToFrame({ type: 'starbot-push-viewport', top: 0, height: modalMode.height });
+            return;
+        }
         const rect = frameEl.getBoundingClientRect();
         const stickyBottom = stickyEl ? Math.max(0, stickyEl.getBoundingClientRect().bottom) : 0;
         const top = Math.max(0, stickyBottom - rect.top);
         const bottom = Math.min(rect.height, window.innerHeight - rect.top);
         const height = Math.max(240, Math.floor(bottom - top));
         postToFrame({ type: 'starbot-push-viewport', top: Math.floor(top), height });
+    }
+
+    // While a dialog is open the iframe is shrunk to exactly the visible part of the window (and scrolled
+    // to the same content offset, so nothing visually moves). Its own viewport then equals the visible area,
+    // so Element dialogs, dropdown lists and popovers position / flip / scroll natively inside the screen.
+    let modalMode = null;
+    let contentHeight = 900;
+
+    function enterModalMode() {
+        if (modalMode || !frameEl || !active) return;
+        const rect = frameEl.getBoundingClientRect();
+        const stickyBottom = stickyEl ? Math.max(0, stickyEl.getBoundingClientRect().bottom) : 0;
+        const visTop = Math.max(rect.top, stickyBottom);
+        const visBottom = Math.min(rect.bottom, window.innerHeight);
+        const offset = Math.max(0, Math.round(visTop - rect.top));
+        const height = Math.max(240, Math.round(visBottom - visTop));
+        modalMode = { offset, height };
+        frameEl.style.marginTop = offset + 'px';
+        frameEl.style.height = height + 'px';
+        frameEl.style.marginBottom = Math.max(0, contentHeight - offset - height) + 'px';
+        postToFrame({ type: 'starbot-push-modal-mode', on: true, offset, height });
+    }
+
+    function exitModalMode() {
+        if (!modalMode || !frameEl) return;
+        modalMode = null;
+        frameEl.style.marginTop = '';
+        frameEl.style.marginBottom = '';
+        frameEl.style.height = contentHeight + 'px';
+        postToFrame({ type: 'starbot-push-modal-mode', on: false });
+        scheduleViewport();
     }
 
     function scheduleViewport() {
@@ -548,7 +605,9 @@
 
     function deactivatePushTab() {
         if (!active) return;
+        exitModalMode();
         active = false;
+        setScrollLock('modal', false);
         postToFrame({ type: 'starbot-push-deactivated' });
         const root = document.getElementById('starbot-config-center');
         if (tabButton) {
@@ -676,6 +735,8 @@
         if (!msg || typeof msg !== 'object') return;
         if (msg.type === 'starbot-push-ready') {
             frameReady = true;
+            exitModalMode();
+            setScrollLock('modal', false);
             postToFrame({ type: 'starbot-push-auth', authHeader: getEffectiveAuth() });
             postToFrame({ type: 'starbot-push-embedded' });
             if (active) {
@@ -689,7 +750,10 @@
             renderToolbar();
         } else if (msg.type === 'starbot-push-height') {
             const h = Math.max(400, Math.ceil(Number(msg.height) || 0));
-            if (Math.abs((parseFloat(frameEl.style.height) || 0) - h) > 1) {
+            contentHeight = h;
+            if (modalMode) {
+                frameEl.style.marginBottom = Math.max(0, h - modalMode.offset - modalMode.height) + 'px';
+            } else if (Math.abs((parseFloat(frameEl.style.height) || 0) - h) > 1) {
                 frameEl.style.height = h + 'px';
             }
             scheduleViewport();
@@ -700,6 +764,10 @@
             window.scrollTo({ top: Math.max(0, target), behavior: 'smooth' });
         } else if (msg.type === 'starbot-push-request-viewport') {
             sendViewport();
+        } else if (msg.type === 'starbot-push-modal') {
+            const open = Boolean(msg.open) && active;
+            setScrollLock('modal', open);
+            if (open) enterModalMode(); else exitModalMode();
         } else if (msg.type === 'starbot-push-preview-open') {
             openFsLightbox(msg);
         } else if (msg.type === 'starbot-push-preview-update') {

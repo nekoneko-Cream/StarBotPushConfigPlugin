@@ -230,9 +230,16 @@ body.is-embedded .sb-drop-overlay {
   bottom: auto;
 }
 body.is-embedded .el-dialog {
-  margin-top: min(6vh, 36px) !important;
-  margin-bottom: 24px !important;
+  margin-top: min(4vh, 24px) !important;
+  margin-bottom: 16px !important;
 }
+.el-dialog__wrapper, .el-dialog__body, .el-select-dropdown__wrap, .el-textarea__inner {
+  scrollbar-width: thin;
+  scrollbar-color: #e4d8c2 transparent;
+}
+.el-dialog__wrapper::-webkit-scrollbar, .el-dialog__body::-webkit-scrollbar { width: 8px; }
+.el-dialog__wrapper::-webkit-scrollbar-thumb, .el-dialog__body::-webkit-scrollbar-thumb { background: #e4d8c2; border-radius: 8px; }
+.el-dialog__wrapper::-webkit-scrollbar-track, .el-dialog__body::-webkit-scrollbar-track { background: transparent; }
 body.is-embedded .starbot-report-dialog .el-dialog__body {
   max-height: max(280px, calc(var(--sb-vp-height, 100vh) - 190px));
 }
@@ -242,4 +249,23 @@ body.is-embedded .starbot-full-report-dialog .el-dialog__body {
 body.is-embedded .el-message {
   top: calc(var(--sb-vp-top, 0px) + 16px) !important;
 }
+/* Element adds a scrollbar-width padding to <body> when a modal opens; the embedded page has no scrollbar */
+body.is-embedded.el-popup-parent--hidden {
+  padding-right: 0 !important;
+}
+
+/* Keep wheel / touch scrolling inside the area under the pointer (no scroll chaining to the page) */
+.el-dialog__wrapper,
+.el-message-box__wrapper,
+.el-dialog__body,
+.el-select-dropdown__wrap,
+.el-scrollbar__wrap,
+.el-dropdown-menu,
+.el-popover,
+.el-textarea__inner,
+.starbot-report-dialog .report-content,
+.starbot-report-dialog .report-nav {
+  overscroll-behavior: contain;
+}
+.el-select-dropdown__wrap { max-height: 280px; }
 
