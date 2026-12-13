@@ -24,6 +24,23 @@ public final class Beta12ReportSchema {
     public static final String HANDLER_LIVE_OFF = "com.starlwr.bot.bilibili.handler.BilibiliLiveOffPushHandler";
     public static final String HANDLER_DYNAMIC = "com.starlwr.bot.bilibili.handler.BilibiliDynamicPushHandler";
 
+    public static final String EVENT_LIVE_ON = "com.starlwr.bot.bilibili.event.live.BilibiliLiveOnEvent";
+    public static final String EVENT_LIVE_OFF = "com.starlwr.bot.bilibili.event.live.BilibiliLiveOffEvent";
+    public static final String EVENT_DYNAMIC = "com.starlwr.bot.bilibili.event.dynamic.BilibiliDynamicUpdateEvent";
+
+    public static final Map<String, String> LEGACY_EVENT_TO_HANDLER = Map.of(
+            EVENT_LIVE_ON, HANDLER_LIVE_ON,
+            EVENT_LIVE_OFF, HANDLER_LIVE_OFF,
+            EVENT_DYNAMIC, HANDLER_DYNAMIC
+    );
+
+    public static final Map<String, String> LEGACY_EVENT_SIMPLE_TO_HANDLER = Map.of(
+            "BilibiliLiveOnEvent", HANDLER_LIVE_ON,
+            "BilibiliLiveOffEvent", HANDLER_LIVE_OFF,
+            "BilibiliLiveReportEvent", HANDLER_LIVE_OFF,
+            "BilibiliDynamicUpdateEvent", HANDLER_DYNAMIC
+    );
+
     public static final String DEFAULT_LIVE_ON_MESSAGE = "{uname} 正在直播 {title}\n{url}{next}{cover}";
     public static final String DEFAULT_LIVE_ON_RECONNECT_MESSAGE = "检测到下播后短时间内重新开播,本次开播不再重复通知";
     public static final String DEFAULT_LIVE_OFF_MESSAGE = "{uname} 直播结束了{next}{picture}";

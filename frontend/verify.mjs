@@ -105,6 +105,70 @@ const beta10Res = importUserConfig(beta10Sample)
 assert.ok(beta10Res.warnings.some(w => w.includes('likeAnalysis')))
 assert.ok(!beta10Res.users[0].targets[0].live_report.modules.sequence.includes('likeAnalysis'))
 assert.ok(!beta10Res.users[0].targets[0].live_report.modules.sequence.includes('shareAnalysis'))
+const beta10Exp = exportUserConfig(beta10Res.users)
+assert.ok(!beta10Exp.config[0].targets[0].messages[0].params.modules.enableLikeAnalysis)
+
+// 4b. Verify legacy StarBot 3.0 event-field format upgrades cleanly to beta12 handler format
+const legacyEventV3 = JSON.stringify([
+  {
+    uid: '3546824098974101',
+    platform: 'bilibili',
+    enabled: true,
+    targets: [
+      {
+        platform: 'qq-onebot',
+        type: 1,
+        num: 700001234,
+        enabled: true,
+        messages: [
+          {
+            enabled: true,
+            event: 'com.starlwr.bot.bilibili.event.dynamic.BilibiliDynamicUpdateEvent',
+            params: {
+              message: '{uname} {action}{url}{picture}',
+              white_list: [],
+              black_list: [],
+              only_self_origin: true,
+              at_all: false
+            }
+          },
+          {
+            enabled: true,
+            event: 'com.starlwr.bot.bilibili.event.live.BilibiliLiveOnEvent',
+            params: {
+              message: '{at=all}{uname} 正在直播 {title}{url}{cover}',
+              reconnect_message: '检测到下播后短时间内重新开播,本次开播不再重复通知',
+              only_self_origin: false,
+              at_all: true
+            }
+          },
+          {
+            enabled: true,
+            event: 'com.starlwr.bot.bilibili.event.live.BilibiliLiveOffEvent',
+            params: {
+              message: '直播时长{time}\n{uname} 休息啦！'
+            }
+          }
+        ]
+      }
+    ]
+  }
+])
+const legacyV3Res = importUserConfig(legacyEventV3)
+assert.equal(legacyV3Res.version, 3)
+assert.equal(legacyV3Res.upgradedLegacyV3, true)
+assert.ok(legacyV3Res.warnings.some(w => w.includes('event') && w.includes('handler')))
+const legacyV3Exp = exportUserConfig(legacyV3Res.users)
+const legacyMsgs = legacyV3Exp.config[0].targets[0].messages
+assert.equal(legacyV3Exp.config[0].targets[0].num, '700001234')
+assert.equal(legacyMsgs.length, 3)
+assert.equal(legacyMsgs[0].handler, 'com.starlwr.bot.bilibili.handler.BilibiliDynamicPushHandler')
+assert.equal(legacyMsgs[1].handler, 'com.starlwr.bot.bilibili.handler.BilibiliLiveOnPushHandler')
+assert.equal(legacyMsgs[2].handler, 'com.starlwr.bot.bilibili.handler.BilibiliLiveOffPushHandler')
+assert.ok(legacyMsgs.every(m => !('event' in m)), 'Legacy event field must be removed on export')
+assert.equal(legacyMsgs[1].params.message, '{at=all}{uname} 正在直播 {title}{url}{cover}')
+assert.equal(legacyMsgs[1].params.at_all, true)
+assert.equal(legacyMsgs[2].params.message, '直播时长{time}\n{uname} 休息啦！')
 
 // 5. Verify compiled app.html parses cleanly (valid JS inside all <script> tags)
 const appHtml = await readFile(resolve(pluginRoot, 'src/main/resources/push-config-ui/app.html'), 'utf8')

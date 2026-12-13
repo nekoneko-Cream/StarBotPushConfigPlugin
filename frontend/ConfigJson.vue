@@ -104,7 +104,7 @@
                   <SbSwitch v-model="target.live_on.enabled" title="启用或停用开播推送"/>
                   <el-popover placement="left" width="340" trigger="hover">
                     <button slot="reference" type="button" class="sb-icon-btn" aria-label="查看开播推送内容"><i class="el-icon-view"></i></button>
-                    <p class="view-text">{{ (target.live_on.at_all && target.type === 1 ? '[@全体成员]\n' : '') + target.live_on.message }}</p>
+                    <p class="view-text">{{ (target.live_on.at_all && target.type === 1 && !String(target.live_on.message || '').includes('{at=all}') ? '[@全体成员]\n' : '') + target.live_on.message }}</p>
                     <p v-if="target.live_on.reconnect_message" class="view-subtext">重连提示：{{ target.live_on.reconnect_message }}</p>
                   </el-popover>
                   <button type="button" class="sb-btn sb-small" @click="openLiveOnDialog(target)">编辑</button>
@@ -122,7 +122,7 @@
                   <SbSwitch v-model="target.live_off.enabled" title="启用或停用下播推送"/>
                   <el-popover placement="left" width="340" trigger="hover">
                     <button slot="reference" type="button" class="sb-icon-btn" aria-label="查看下播推送内容"><i class="el-icon-view"></i></button>
-                    <p class="view-text">{{ (target.live_off.at_all && target.type === 1 ? '[@全体成员]\n' : '') + target.live_off.message }}</p>
+                    <p class="view-text">{{ (target.live_off.at_all && target.type === 1 && !String(target.live_off.message || '').includes('{at=all}') ? '[@全体成员]\n' : '') + target.live_off.message }}</p>
                   </el-popover>
                   <button type="button" class="sb-btn sb-small" @click="openLiveOffDialog(target)">编辑</button>
                   <button type="button" class="sb-btn sb-small sb-delete" @click="deleteLiveOff(target)">删除</button>
@@ -153,7 +153,7 @@
                   <SbSwitch v-model="target.dynamic_update.enabled" title="启用或停用动态推送"/>
                   <el-popover placement="left" width="340" trigger="hover">
                     <button slot="reference" type="button" class="sb-icon-btn" aria-label="查看动态推送内容"><i class="el-icon-view"></i></button>
-                    <p class="view-text">{{ (target.dynamic_update.at_all && target.type === 1 ? '[@全体成员]\n' : '') + target.dynamic_update.message }}</p>
+                    <p class="view-text">{{ (target.dynamic_update.at_all && target.type === 1 && !String(target.dynamic_update.message || '').includes('{at=all}') ? '[@全体成员]\n' : '') + target.dynamic_update.message }}</p>
                   </el-popover>
                   <button type="button" class="sb-btn sb-small" @click="openDynamicUpdateDialog(target)">编辑</button>
                   <button type="button" class="sb-btn sb-small sb-delete" @click="deleteDynamicUpdate(target)">删除</button>
@@ -493,7 +493,8 @@ export default {
     reportPreviewRenderer: { type: Function, default: null },
     senderPlatforms: { type: Array, default: () => [] },
     defaultPlatformHint: { type: String, default: '' },
-    liveUids: { type: Array, default: () => [] }
+    liveUids: { type: Array, default: () => [] },
+    eventToHandlerMap: { type: Object, default: () => ({}) }
   },
   data () {
     return {
@@ -868,7 +869,10 @@ export default {
     },
     onImportJson (json, { silent = false, sourceFilename = '' } = {}) {
       try {
-        const result = importUserConfig(json, { defaultTargetPlatform: this.getDefaultPlatform() })
+        const result = importUserConfig(json, {
+          defaultTargetPlatform: this.getDefaultPlatform(),
+          eventToHandlerMap: this.eventToHandlerMap
+        })
         if (result.requiredPlatforms) {
           this.pendingLegacy = result.legacy
           this.pendingPlatforms = result.requiredPlatforms
@@ -876,7 +880,12 @@ export default {
           return { ok: false, needsMapping: true }
         }
         this.applyImportedUsers(result, { silent, sourceFilename })
-        return { ok: true, version: result.version, userCount: result.users.length }
+        return {
+          ok: true,
+          version: result.version,
+          upgradedLegacyV3: Boolean(result.upgradedLegacyV3),
+          userCount: result.users.length
+        }
       } catch (err) {
         this.$message.error({ message: (err && err.message) || 'JSON 格式不正确' })
         return { ok: false, error: err }
@@ -907,7 +916,9 @@ export default {
         const label = sourceFilename ? ('「' + sourceFilename + '」') : ''
         const message = result.version === 2
           ? ('已自动将 2.0 配置' + label + '转换为 3.0-beta12 格式（共 ' + result.users.length + ' 位主播），点击顶部“保存并应用”即可生效')
-          : ('3.0 配置' + label + '导入成功（共 ' + result.users.length + ' 位主播）~')
+          : result.upgradedLegacyV3
+            ? ('已自动将旧版 3.0 配置' + label + '升级为 3.0-beta12 格式（共 ' + result.users.length + ' 位主播），点击顶部“保存并应用”即可生效')
+            : ('3.0 配置' + label + '导入成功（共 ' + result.users.length + ' 位主播）~')
         const warnings = result.warnings || []
         if (warnings.length) {
           this.$message.warning({ message: message + '；' + warnings.join('；'), duration: 12000, showClose: true })

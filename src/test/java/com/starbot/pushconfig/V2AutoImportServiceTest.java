@@ -182,4 +182,76 @@ class V2AutoImportServiceTest {
         assertFalse(props2.getV2Import().isEnabled());
         assertFalse(props2.getV2Import().isAutoConvertDatasource());
     }
+
+    @Test
+    void autoUpgradesLegacyV3EventDatasourceInPlaceWithoutBackup(@TempDir Path tempDir) throws Exception {
+        Path dsPath = tempDir.resolve("datasource.json");
+        String legacyEventDs = """
+                [
+                  {
+                    "uid": "1234567",
+                    "platform": "bilibili",
+                    "enabled": true,
+                    "targets": [
+                      {
+                        "platform": "qq-onebot",
+                        "type": 1,
+                        "num": 777888999,
+                        "enabled": true,
+                        "messages": [
+                          {
+                            "enabled": true,
+                            "event": "com.starlwr.bot.bilibili.event.live.BilibiliLiveOnEvent",
+                            "params": { "message": "{at=all}{uname} 开播啦", "at_all": true }
+                          },
+                          {
+                            "enabled": true,
+                            "event": "com.starlwr.bot.bilibili.event.live.BilibiliLiveOffEvent",
+                            "params": { "message": "直播时长{time}\\n{uname} 下播了" }
+                          },
+                          {
+                            "enabled": true,
+                            "event": "com.starlwr.bot.bilibili.event.dynamic.BilibiliDynamicUpdateEvent",
+                            "params": { "message": "{uname} {action}{url}{picture}", "only_self_origin": true, "at_all": false }
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+                """;
+        Files.writeString(dsPath, legacyEventDs, StandardCharsets.UTF_8);
+
+        StarBotCoreProperties coreProps = new StarBotCoreProperties();
+        coreProps.getDatasource().setJsonPath(dsPath.toString());
+
+        StarBotPushConfigProperties pluginProps = new StarBotPushConfigProperties();
+        pluginProps.getV2Import().setEnabled(true);
+        pluginProps.getV2Import().setAutoConvertDatasource(true);
+        pluginProps.getV2Import().setSourceFile(tempDir.resolve("推送配置.json").toString());
+
+        PushConfigMigrationService migration = new PushConfigMigrationService();
+        PushDataSourceService dsService = new PushDataSourceService(coreProps, pluginProps, migration, null, null, null, null);
+        V2AutoImportService autoImport = new V2AutoImportService(pluginProps, migration, dsService);
+
+        V2AutoImportService.ScanSummary summary = autoImport.scanNow(false);
+        assertTrue(summary.datasourceConverted(), "Legacy V3 event datasource.json should auto-upgrade in place");
+        assertEquals(0, summary.errorCount());
+        assertFalse(Files.exists(tempDir.resolve("backup")));
+
+        String upgradedRaw = Files.readString(dsPath, StandardCharsets.UTF_8);
+        assertFalse(migration.hasLegacyV3EventFormat(upgradedRaw));
+        JSONArray users = JSON.parseArray(upgradedRaw);
+        JSONArray msgs = users.getJSONObject(0).getJSONArray("targets").getJSONObject(0).getJSONArray("messages");
+        assertEquals("com.starlwr.bot.bilibili.handler.BilibiliLiveOnPushHandler", msgs.getJSONObject(0).getString("handler"));
+        assertEquals("com.starlwr.bot.bilibili.handler.BilibiliLiveOffPushHandler", msgs.getJSONObject(1).getString("handler"));
+        assertEquals("com.starlwr.bot.bilibili.handler.BilibiliDynamicPushHandler", msgs.getJSONObject(2).getString("handler"));
+        assertFalse(msgs.getJSONObject(0).containsKey("event"));
+        assertTrue(dsService.validateUsers(users).valid());
+
+        // Second scan should be a clean no-op
+        V2AutoImportService.ScanSummary second = autoImport.scanNow(false);
+        assertFalse(second.datasourceConverted());
+        assertEquals(0, second.errorCount());
+    }
 }

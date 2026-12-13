@@ -5,7 +5,10 @@ import com.alibaba.fastjson2.JSONArray;
 import com.alibaba.fastjson2.JSONObject;
 import com.alibaba.fastjson2.JSONWriter;
 import com.starlwr.bot.core.plugin.StarBotComponent;
+import com.starlwr.bot.core.push.handler.StarBotEventHandler;
 import org.apache.commons.lang3.StringUtils;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -26,6 +29,17 @@ public class PushConfigMigrationService {
     private static final Pattern QQ_PATTERN = Pattern.compile("^[1-9]\\d{4,19}$");
     private static final Pattern ZERO_ONLY = Pattern.compile("^0+$");
     private static final Pattern V2_AT_USER = Pattern.compile("\\{at(\\d+)\\}");
+
+    private final ObjectProvider<StarBotEventHandler> handlerProvider;
+
+    public PushConfigMigrationService() {
+        this(null);
+    }
+
+    @Autowired
+    public PushConfigMigrationService(ObjectProvider<StarBotEventHandler> handlerProvider) {
+        this.handlerProvider = handlerProvider;
+    }
 
     public enum FormatVersion {
         V2,
@@ -89,6 +103,84 @@ public class PushConfigMigrationService {
             throw new IllegalArgumentException("不能在同一个文件中混合存放 StarBot 2.0 与 3.0 格式的配置");
         }
         return hasV2 ? FormatVersion.V2 : FormatVersion.V3;
+    }
+
+    /**
+     * Checks whether a StarBot 3.0 JSON config still uses legacy {@code event} fields instead of beta12 {@code handler}.
+     */
+    public boolean hasLegacyV3EventFormat(String rawJson) {
+        JSONArray array = parseRootArray(rawJson);
+        return hasLegacyV3EventFormat(array);
+    }
+
+    public boolean hasLegacyV3EventFormat(JSONArray root) {
+        if (root == null || detectVersion(root) != FormatVersion.V3) {
+            return false;
+        }
+        for (int i = 0; i < root.size(); i++) {
+            Object uObj = root.get(i);
+            if (!(uObj instanceof JSONObject user)) {
+                continue;
+            }
+            Object tObj = user.get("targets");
+            if (!(tObj instanceof JSONArray targets)) {
+                continue;
+            }
+            for (int t = 0; t < targets.size(); t++) {
+                Object targetItem = targets.get(t);
+                if (!(targetItem instanceof JSONObject target)) {
+                    continue;
+                }
+                Object mObj = target.get("messages");
+                if (!(mObj instanceof JSONArray messages)) {
+                    continue;
+                }
+                for (int m = 0; m < messages.size(); m++) {
+                    Object msgItem = messages.get(m);
+                    if (msgItem instanceof JSONObject msg && msg.containsKey("event")) {
+                        Object ev = msg.get("event");
+                        if (ev instanceof String s && StringUtils.isNotBlank(s)) {
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Resolves a legacy StarBot 3.0 {@code event} class name to its StarBot 3.0-beta12 {@code handler} class name.
+     */
+    public String resolveLegacyEventHandler(String eventClassName) {
+        if (StringUtils.isBlank(eventClassName)) {
+            return null;
+        }
+        String trimmed = eventClassName.strip();
+        String mapped = Beta12ReportSchema.LEGACY_EVENT_TO_HANDLER.get(trimmed);
+        if (mapped != null) {
+            return mapped;
+        }
+        if (this.handlerProvider != null) {
+            Set<String> matches = new LinkedHashSet<>();
+            try {
+                this.handlerProvider.stream().forEach(handler -> {
+                    if (handler != null) {
+                        Class<?> eventType = handler.getEventType();
+                        if (eventType != null && trimmed.equals(eventType.getName())) {
+                            matches.add(handler.getClass().getName());
+                        }
+                    }
+                });
+            } catch (RuntimeException ignored) {
+            }
+            if (matches.size() == 1) {
+                return matches.iterator().next();
+            }
+        }
+        int lastDot = trimmed.lastIndexOf('.');
+        String simpleName = lastDot >= 0 ? trimmed.substring(lastDot + 1) : trimmed;
+        return Beta12ReportSchema.LEGACY_EVENT_SIMPLE_TO_HANDLER.get(simpleName);
     }
 
     /**
@@ -445,6 +537,8 @@ public class PushConfigMigrationService {
     private ConversionResult normalizeV3(JSONArray root, boolean stripRemovedBeta10Fields) {
         Set<String> warnings = new LinkedHashSet<>();
         List<JSONObject> normalizedUsers = new ArrayList<>();
+        int migratedEventCount = 0;
+        int cleanedRedundantEventCount = 0;
 
         for (int uIdx = 0; uIdx < root.size(); uIdx++) {
             JSONObject rawUser = requireObject(root.get(uIdx), "用户[" + uIdx + "]");
@@ -478,8 +572,38 @@ public class PushConfigMigrationService {
                         JSONArray rawMsgs = requireArray(target.get("messages"), "目标[" + num + "].messages");
                         for (int mIdx = 0; mIdx < rawMsgs.size(); mIdx++) {
                             JSONObject msg = requireObject(rawMsgs.get(mIdx), "目标[" + num + "].messages[" + mIdx + "]");
-                            String handler = requireNonBlankString(msg.get("handler"), "目标[" + num + "].messages[" + mIdx + "].handler");
-                            msg.put("handler", handler);
+                            Object handlerObj = msg.get("handler");
+                            if (handlerObj != null && !(handlerObj instanceof String)) {
+                                throw new IllegalArgumentException("目标[" + num + "].messages[" + mIdx + "].handler 必须是字符串");
+                            }
+                            Object eventObj = msg.get("event");
+                            if (eventObj != null && !(eventObj instanceof String)) {
+                                throw new IllegalArgumentException("目标[" + num + "].messages[" + mIdx + "].event 必须是字符串");
+                            }
+                            String rawHandler = handlerObj instanceof String s ? s.strip() : "";
+                            String rawEvent = eventObj instanceof String s ? s.strip() : "";
+                            String handler;
+                            if (StringUtils.isNotBlank(rawHandler)) {
+                                handler = rawHandler;
+                                msg.put("handler", handler);
+                                if (msg.containsKey("event")) {
+                                    msg.remove("event");
+                                    cleanedRedundantEventCount++;
+                                }
+                            } else if (StringUtils.isNotBlank(rawEvent)) {
+                                String mapped = resolveLegacyEventHandler(rawEvent);
+                                if (mapped == null) {
+                                    throw new IllegalArgumentException(
+                                            "目标[" + num + "].messages[" + mIdx + "] 缺少 handler，且旧版 event \"" + rawEvent + "\" 无法映射到已知 3.0 处理器"
+                                    );
+                                }
+                                handler = mapped;
+                                msg = rebuildMessageWithHandler(msg, handler);
+                                rawMsgs.set(mIdx, msg);
+                                migratedEventCount++;
+                            } else {
+                                throw new IllegalArgumentException("目标[" + num + "].messages[" + mIdx + "].handler 必须是非空字符串");
+                            }
                             if (msg.containsKey("enabled")) {
                                 msg.put("enabled", parseBoolean(msg.get("enabled"), true, "消息[" + mIdx + "].enabled"));
                             }
@@ -509,8 +633,32 @@ public class PushConfigMigrationService {
             normalizedUsers.add(user);
         }
 
+        if (migratedEventCount > 0) {
+            warnings.add("检测到旧版 StarBot 3.0 的 event 字段格式，已自动将 " + migratedEventCount + " 条消息升级为 3.0-beta12 的 handler 字段");
+        }
+        if (cleanedRedundantEventCount > 0) {
+            warnings.add("已自动清理 " + cleanedRedundantEventCount + " 条消息中冗余的旧版 event 字段");
+        }
+
         JSONArray deduped = deduplicateUsers(normalizedUsers);
         return buildResult(FormatVersion.V3, deduped, new ArrayList<>(warnings));
+    }
+
+    private static JSONObject rebuildMessageWithHandler(JSONObject original, String handler) {
+        JSONObject rebuilt = new JSONObject();
+        rebuilt.put("handler", handler);
+        if (original.containsKey("enabled")) {
+            rebuilt.put("enabled", original.get("enabled"));
+        }
+        if (original.containsKey("params")) {
+            rebuilt.put("params", original.get("params"));
+        }
+        for (String key : original.keySet()) {
+            if (!"handler".equals(key) && !"event".equals(key) && !"enabled".equals(key) && !"params".equals(key)) {
+                rebuilt.put(key, original.get(key));
+            }
+        }
+        return rebuilt;
     }
 
     public void normalizeReportModulesInPlace(JSONObject modules, boolean stripRemovedBeta10Fields, Set<String> warnings) {

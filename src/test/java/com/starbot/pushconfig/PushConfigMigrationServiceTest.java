@@ -305,4 +305,132 @@ class PushConfigMigrationServiceTest {
         JSONArray replaced = service.combineUsers(res.users(), incoming, "replace");
         assertEquals(1, replaced.size());
     }
+
+    @Test
+    void upgradesLegacyV3EventFieldFormatToBeta12HandlerFormat() {
+        String legacyEventV3 = """
+                [
+                  {
+                    "uid": "3546824098974101",
+                    "platform": "bilibili",
+                    "enabled": true,
+                    "targets": [
+                      {
+                        "platform": "qq-onebot",
+                        "type": 1,
+                        "num": 700001234,
+                        "enabled": true,
+                        "messages": [
+                          {
+                            "enabled": true,
+                            "event": "com.starlwr.bot.bilibili.event.dynamic.BilibiliDynamicUpdateEvent",
+                            "params": {
+                              "message": "{uname} {action}{url}{picture}",
+                              "white_list": [],
+                              "black_list": [],
+                              "only_self_origin": true,
+                              "at_all": false
+                            }
+                          },
+                          {
+                            "enabled": true,
+                            "event": "com.starlwr.bot.bilibili.event.live.BilibiliLiveOnEvent",
+                            "params": {
+                              "message": "{at=all}{uname} 正在直播 {title}{url}{cover}",
+                              "reconnect_message": "检测到下播后短时间内重新开播,本次开播不再重复通知",
+                              "only_self_origin": false,
+                              "at_all": true
+                            }
+                          },
+                          {
+                            "enabled": true,
+                            "event": "com.starlwr.bot.bilibili.event.live.BilibiliLiveOffEvent",
+                            "params": {
+                              "message": "直播时长{time}\\n{uname} 下播休息了！",
+                              "only_self_origin": false,
+                              "at_all": false
+                            }
+                          }
+                        ]
+                      },
+                      {
+                        "platform": "qq-onebot",
+                        "type": 1,
+                        "num": "800005678",
+                        "enabled": true,
+                        "messages": [
+                          {
+                            "handler": "com.starlwr.bot.bilibili.handler.BilibiliLiveOnPushHandler",
+                            "event": "com.starlwr.bot.bilibili.event.live.BilibiliLiveOnEvent",
+                            "enabled": true,
+                            "params": { "message": "{uname} 开播了", "at_all": false }
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+                """;
+
+        assertEquals(PushConfigMigrationService.FormatVersion.V3, service.detectVersion(legacyEventV3));
+        assertTrue(service.hasLegacyV3EventFormat(legacyEventV3));
+
+        PushConfigMigrationService.ConversionResult res = service.convert(
+                legacyEventV3,
+                PushConfigMigrationService.ConversionOptions.of("qq-onebot", Map.of())
+        );
+
+        assertEquals(PushConfigMigrationService.FormatVersion.V3, res.sourceVersion());
+        assertEquals(1, res.userCount());
+        assertEquals(2, res.targetCount());
+        assertEquals(4, res.messageCount());
+        assertFalse(service.hasLegacyV3EventFormat(res.users()));
+
+        JSONObject user = res.users().getJSONObject(0);
+        assertEquals("3546824098974101", user.getString("uid"));
+        JSONObject firstTarget = user.getJSONArray("targets").getJSONObject(0);
+        assertEquals("700001234", firstTarget.getString("num"));
+        JSONArray msgs = firstTarget.getJSONArray("messages");
+
+        assertEquals(Beta12ReportSchema.HANDLER_DYNAMIC, msgs.getJSONObject(0).getString("handler"));
+        assertFalse(msgs.getJSONObject(0).containsKey("event"));
+        assertTrue(msgs.getJSONObject(0).getJSONObject("params").getBooleanValue("only_self_origin"));
+
+        assertEquals(Beta12ReportSchema.HANDLER_LIVE_ON, msgs.getJSONObject(1).getString("handler"));
+        assertFalse(msgs.getJSONObject(1).containsKey("event"));
+        assertEquals("{at=all}{uname} 正在直播 {title}{url}{cover}",
+                msgs.getJSONObject(1).getJSONObject("params").getString("message"));
+        assertTrue(msgs.getJSONObject(1).getJSONObject("params").getBooleanValue("at_all"));
+
+        assertEquals(Beta12ReportSchema.HANDLER_LIVE_OFF, msgs.getJSONObject(2).getString("handler"));
+        assertFalse(msgs.getJSONObject(2).containsKey("event"));
+        assertEquals("直播时长{time}\n{uname} 下播休息了！",
+                msgs.getJSONObject(2).getJSONObject("params").getString("message"));
+
+        JSONObject secondTargetMsg = user.getJSONArray("targets").getJSONObject(1)
+                .getJSONArray("messages").getJSONObject(0);
+        assertEquals(Beta12ReportSchema.HANDLER_LIVE_ON, secondTargetMsg.getString("handler"));
+        assertFalse(secondTargetMsg.containsKey("event"));
+
+        assertTrue(res.warnings().stream().anyMatch(w -> w.contains("event") && w.contains("handler")));
+
+        // Unknown legacy event fails with an actionable message
+        String unknownEvent = """
+                [{
+                  "uid": "12345",
+                  "platform": "bilibili",
+                  "targets": [{
+                    "platform": "qq-onebot",
+                    "type": 1,
+                    "num": "66666",
+                    "messages": [{ "enabled": true, "event": "com.example.UnknownCustomEvent", "params": {} }]
+                  }]
+                }]
+                """;
+        IllegalArgumentException ex = assertThrows(
+                IllegalArgumentException.class,
+                () -> service.convert(unknownEvent, PushConfigMigrationService.ConversionOptions.of("qq-onebot", Map.of()))
+        );
+        assertTrue(ex.getMessage().contains("UnknownCustomEvent"));
+    }
 }

@@ -25,13 +25,18 @@
 
 ## 安装与使用
 
-1. 从 [Releases](https://github.com/nekoneko-Cream/StarBotPushConfigPlugin/releases) 下载 `starbot-push-config-plugin-1.0.1.jar`，放入 StarBot 3.0-beta12 的 `plugins/` 目录。
+1. 从 [Releases](https://github.com/nekoneko-Cream/StarBotPushConfigPlugin/releases) 下载 `starbot-push-config-plugin-1.0.2.jar`，放入 StarBot 3.0-beta12 的 `plugins/` 目录。
 2. 重启 StarBot，打开官方配置中心（默认 `http://127.0.0.1:7827/config`），登录后点击顶部 **「推送配置」** 即可使用（若浏览器缓存旧页请 `Ctrl+F5` 刷新）。
 3. 如需从 StarBot 2.0 迁移：
    - 直接将 2.0 的 `推送配置.json` 放入 StarBot 根目录即可自动转换并生效；
    - 或在「推送配置」页面直接把 `推送配置.json` 拖入转换区查看后再点击「保存并应用」。
 
 ## 更新日志
+
+### v1.0.2
+- 修复：导入、拖拽或自动检测早期 StarBot 3.0 使用旧版 `event` 字段的 `datasource.json` 时提示 `消息 handler 不能为空`、无法转换的问题。
+- 新增：前后端同步支持自动将旧版 3.0 的 `event` 字段（如 `BilibiliLiveOnEvent` / `BilibiliLiveOffEvent` / `BilibiliDynamicUpdateEvent` 以及已注册自定义处理器声明的事件类型）无损升级为 3.0-beta12 的 `handler` 字段，并支持根目录原地自动升级。
+- 优化：保留原有内联 `{at=all}`、`{time}`、16 位长 UID 及自定义参数，并在消息已含 `{at=all}` 时避免悬浮预览重复显示 `[@全体成员]`。
 
 ### v1.0.1
 - 修复：打开编辑弹窗（编辑主播、推送目标、开播/下播/动态推送、直播报告等）时，鼠标滚轮会连带滚动整个配置页面的问题；弹窗打开期间外层页面滚动会被锁定，滚轮只作用于鼠标所在区域。
@@ -51,7 +56,7 @@
 mvn -B clean package
 ```
 
-产物位于 `target/starbot-push-config-plugin-1.0.1.jar`。
+产物位于 `target/starbot-push-config-plugin-1.0.2.jar`。
 
 ### 重新编译前端页面（可选，需 Node 18+）
 

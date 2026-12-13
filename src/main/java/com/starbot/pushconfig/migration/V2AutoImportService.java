@@ -339,7 +339,8 @@ public class V2AutoImportService {
                         String raw = Files.readString(dsPath, StandardCharsets.UTF_8);
                         if (StringUtils.isNotBlank(raw)) {
                             PushConfigMigrationService.FormatVersion version = this.migrationService.detectVersion(raw);
-                            if (version == PushConfigMigrationService.FormatVersion.V2) {
+                            if (version == PushConfigMigrationService.FormatVersion.V2
+                                    || this.migrationService.hasLegacyV3EventFormat(raw)) {
                                 dsConverted = convertRootDatasourceWithMappings(dsPath, raw, cfg.getBotPlatforms(), messages);
                             } else {
                                 this.pendingFiles.remove(KEY_DATASOURCE);
@@ -387,9 +388,10 @@ public class V2AutoImportService {
                             skippedCount++;
                         } else {
                             PushConfigMigrationService.FormatVersion version = this.migrationService.detectVersion(raw);
-                            if (version != PushConfigMigrationService.FormatVersion.V2) {
+                            if (version != PushConfigMigrationService.FormatVersion.V2
+                                    && !this.migrationService.hasLegacyV3EventFormat(raw)) {
                                 skippedCount++;
-                                messages.add("跳过非 2.0 格式文件：" + name);
+                                messages.add("跳过非旧版格式文件：" + name);
                             } else {
                                 convertSourceFileWithOptions(sourceFile, raw, cfg.getBotPlatforms(), cfg.getWriteMode(), messages);
                                 this.pendingFiles.remove(KEY_SOURCE_FILE);
@@ -492,7 +494,10 @@ public class V2AutoImportService {
         PushConfigMigrationService.ConversionResult converted = this.migrationService.convert(raw, opts);
         this.dataSourceService.applyUsers(converted.users(), null, true, "v2-root-auto");
         this.pendingFiles.remove(KEY_DATASOURCE);
-        String msg = "已自动将根目录 2.0 datasource.json 原地转为 3.0-beta12 格式（"
+        String label = converted.sourceVersion() == PushConfigMigrationService.FormatVersion.V2
+                ? "2.0"
+                : "旧版 3.0（event 字段）";
+        String msg = "已自动将根目录 " + label + " datasource.json 原地转为 3.0-beta12 格式（"
                 + converted.userCount() + " 位主播 / " + converted.targetCount() + " 个目标）";
         messages.add(msg);
         recordHistory("converted", dsPath.getFileName().toString(), msg, converted.warnings());
@@ -539,6 +544,13 @@ public class V2AutoImportService {
                 return new JSONArray();
             }
             if (this.migrationService.detectVersion(raw) == PushConfigMigrationService.FormatVersion.V3) {
+                if (this.migrationService.hasLegacyV3EventFormat(raw)) {
+                    PushConfigMigrationService.ConversionOptions opts = PushConfigMigrationService.ConversionOptions.of(
+                            this.dataSourceService.resolveDefaultTargetPlatform(),
+                            Map.of()
+                    );
+                    return this.migrationService.convert(raw, opts).users();
+                }
                 return PushConfigMigrationService.parseRootArray(raw);
             }
         } catch (Exception ignored) {

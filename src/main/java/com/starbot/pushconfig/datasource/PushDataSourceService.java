@@ -509,7 +509,12 @@ public class PushDataSourceService {
                             messageCount++;
                             String handler = msg.getString("handler");
                             if (StringUtils.isBlank(handler)) {
-                                errors.add("目标 " + tNum + " 第 " + (m + 1) + " 条消息缺失 handler 字段");
+                                String legacyEvent = msg.getString("event");
+                                if (StringUtils.isNotBlank(legacyEvent)) {
+                                    errors.add("目标 " + tNum + " 第 " + (m + 1) + " 条消息仍使用旧版 event 字段（" + legacyEvent + "），请先转换为 3.0-beta12 的 handler 字段");
+                                } else {
+                                    errors.add("目标 " + tNum + " 第 " + (m + 1) + " 条消息缺失 handler 字段");
+                                }
                                 continue;
                             }
                             if (!registeredHandlers.isEmpty() && !registeredHandlers.contains(handler)) {

@@ -75,8 +75,8 @@
           <SbSwitch v-model="v2Settings.enabled" :disabled="busy || !loaded" title="自动检测转换根目录 推送配置.json" @change="saveV2Settings"/>
         </div>
         <div class="sb-switch-row" :class="{ 'is-on': v2Settings.autoConvertDatasource }">
-          <span>同时检测 2.0 格式 <code>datasource.json</code><small>旧版配置直接保存为 datasource.json 时原地转换</small></span>
-          <SbSwitch v-model="v2Settings.autoConvertDatasource" :disabled="busy || !loaded" title="同时检测 2.0 格式 datasource.json" @change="saveV2Settings"/>
+          <span>同时检测旧版 <code>datasource.json</code><small>2.0 或旧版 3.0（event 字段）配置保存为 datasource.json 时原地升级</small></span>
+          <SbSwitch v-model="v2Settings.autoConvertDatasource" :disabled="busy || !loaded" title="同时检测旧版 datasource.json" @change="saveV2Settings"/>
         </div>
       </div>
       <div class="sb-dropzone" :class="{ 'is-dragover': zoneDragging }"
@@ -88,7 +88,7 @@
            @dragleave.stop.prevent="zoneDragging = false"
            @drop.stop.prevent="onDropFile">
         <i class="el-icon-upload2"></i>
-        <span>将 StarBot 2.0「推送配置.json」或 3.0「datasource.json」<strong>拖拽到此处</strong>自动转换并载入，或点击选择文件</span>
+        <span>将 StarBot 2.0「推送配置.json」或旧版 / 新版 3.0「datasource.json」<strong>拖拽到此处</strong>自动转换并载入，或点击选择文件</span>
         <input ref="dropFileInput" type="file" accept=".json" style="display: none;" @change="onDropInputChange">
       </div>
       <div v-for="item in pendingFiles" :key="item.key" class="sb-notice sb-pending">
@@ -110,6 +110,7 @@
       :sender-platforms="senderPlatforms"
       :default-platform-hint="defaultPlatformHint"
       :live-uids="liveUids"
+      :event-to-handler-map="eventToHandlerMap"
       @modify="markModified"
       @imported="onEditorImported"
       @summary="onSummary"
@@ -161,6 +162,7 @@ export default {
       needsReload: false,
       remote: null,
       senderPlatforms: [],
+      eventToHandlerMap: {},
       defaultPlatformHint: 'qq-onebot',
       v2Settings: { enabled: true, autoConvertDatasource: true },
       pendingFiles: [],
@@ -420,6 +422,21 @@ export default {
         if (meta) {
           this.senderPlatforms = Array.isArray(meta.senderPlatforms) ? meta.senderPlatforms : []
           if (meta.defaultTargetPlatform) this.defaultPlatformHint = meta.defaultTargetPlatform
+          if (Array.isArray(meta.registeredHandlers)) {
+            const counts = {}
+            const map = {}
+            meta.registeredHandlers.forEach(item => {
+              if (item && item.eventType && item.className) {
+                counts[item.eventType] = (counts[item.eventType] || 0) + 1
+                map[item.eventType] = item.className
+              }
+            })
+            const uniqueMap = {}
+            Object.keys(map).forEach(ev => {
+              if (counts[ev] === 1) uniqueMap[ev] = map[ev]
+            })
+            this.eventToHandlerMap = uniqueMap
+          }
         }
       } catch (_) {}
       await this.loadRemote(true)
@@ -498,18 +515,27 @@ export default {
         ? (typeof state.draftRaw === 'string' ? state.draftRaw : JSON.stringify(state.draftUsers || []))
         : (typeof state.liveRaw === 'string' && state.liveFormat === 'V3' ? state.liveRaw : JSON.stringify(state.users || []))
       this.hydrating = true
+      let upgradedLegacyV3 = false
       try {
         const res = this.$refs.editor.onImportJson(rawText, { silent: true })
         if (!res.ok) throw new Error((res.error && res.error.message) || '服务器配置无法载入编辑器')
+        upgradedLegacyV3 = Boolean(res.upgradedLegacyV3)
         await this.$nextTick()
         this.remote = state
         this.loaded = true
-        this.dirty = false
+        this.dirty = upgradedLegacyV3
         this.needsReload = Boolean(state.draftStale)
         if (state.v2Status) this.syncV2Status(state.v2Status)
         this.notifyHostBadge()
       } finally {
         this.hydrating = false
+      }
+      if (upgradedLegacyV3) {
+        this.$message.warning({
+          message: '当前 datasource.json 仍使用旧版 3.0 的 event 字段，已自动升级为 beta12 handler 格式，点击顶部“保存并应用”即可写回生效',
+          duration: 12000,
+          showClose: true
+        })
       }
     },
     async loadRemote (silent = false) {

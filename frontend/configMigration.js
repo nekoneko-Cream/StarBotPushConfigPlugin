@@ -10,6 +10,19 @@ export const HANDLERS = {
   dynamic_update: 'com.starlwr.bot.bilibili.handler.BilibiliDynamicPushHandler'
 }
 
+export const LEGACY_EVENT_TO_HANDLER = {
+  'com.starlwr.bot.bilibili.event.live.BilibiliLiveOnEvent': HANDLERS.live_on,
+  'com.starlwr.bot.bilibili.event.live.BilibiliLiveOffEvent': HANDLERS.live_off,
+  'com.starlwr.bot.bilibili.event.dynamic.BilibiliDynamicUpdateEvent': HANDLERS.dynamic_update
+}
+
+const LEGACY_EVENT_SIMPLE_TO_HANDLER = {
+  BilibiliLiveOnEvent: HANDLERS.live_on,
+  BilibiliLiveOffEvent: HANDLERS.live_off,
+  BilibiliLiveReportEvent: HANDLERS.live_off,
+  BilibiliDynamicUpdateEvent: HANDLERS.dynamic_update
+}
+
 export const DYNAMIC_TYPES = [
   { type: 'DYNAMIC_TYPE_AV', label: '投稿视频' },
   { type: 'DYNAMIC_TYPE_DRAW', label: '图文动态' },
@@ -518,19 +531,61 @@ function normalizeLegacy (input) {
   return bots
 }
 
-function nativeToEditor (users, warnings) {
+function resolveMessageHandler (message, extraEventMap = null) {
+  if (message.handler != null && typeof message.handler !== 'string') {
+    throw new Error('消息 handler 必须是字符串')
+  }
+  if (message.event != null && typeof message.event !== 'string') {
+    throw new Error('消息 event 必须是字符串')
+  }
+  const rawHandler = typeof message.handler === 'string' ? message.handler.trim() : ''
+  const rawEvent = typeof message.event === 'string' ? message.event.trim() : ''
+  if (rawHandler) {
+    return { handler: rawHandler, migratedFromEvent: false, hadRedundantEvent: own(message, 'event') }
+  }
+  if (rawEvent) {
+    const simpleName = rawEvent.slice(rawEvent.lastIndexOf('.') + 1)
+    const mapped = LEGACY_EVENT_TO_HANDLER[rawEvent] ||
+      (extraEventMap && extraEventMap[rawEvent]) ||
+      LEGACY_EVENT_SIMPLE_TO_HANDLER[simpleName]
+    if (!mapped) {
+      throw new Error('消息缺少 handler，且无法识别旧版 event: ' + rawEvent)
+    }
+    return { handler: mapped, migratedFromEvent: true, hadRedundantEvent: false }
+  }
+  throw new Error('消息 handler 不能为空')
+}
+
+function rebuildMessageWithHandler (original, handler) {
+  const rebuilt = { handler }
+  if (own(original, 'enabled')) rebuilt.enabled = original.enabled
+  if (own(original, 'params')) rebuilt.params = original.params
+  Object.keys(original).forEach(key => {
+    if (key !== 'handler' && key !== 'event' && key !== 'enabled' && key !== 'params') {
+      rebuilt[key] = original[key]
+    }
+  })
+  return rebuilt
+}
+
+function nativeToEditor (users, warnings, options = {}) {
+  let migratedEventCount = 0
+  let cleanedEventCount = 0
+  const extraEventMap = options && options.eventToHandlerMap ? options.eventToHandlerMap : null
   const ups = users.map(rawUser => {
     object(rawUser, '主播')
     const uid = normalizeIdentifier(rawUser.uid, 'uid')
     if (typeof rawUser.platform !== 'string' || !rawUser.platform.trim()) throw new Error('主播 platform 不能为空')
     if (own(rawUser, 'enabled')) flag(rawUser.enabled, true, '主播 enabled')
     if (own(rawUser, 'targets')) array(rawUser.targets, '主播 targets')
+    const normalizedUser = clone(rawUser)
+    normalizedUser.uid = uid
     const up = {
       uid,
       platform: rawUser.platform,
       enabled: flag(rawUser.enabled, true, '主播 enabled'),
       targets: [],
-      _v3: clone(rawUser)
+      _v3: normalizedUser
     }
     up.targets = (rawUser.targets || []).map(rawTarget => {
       object(rawTarget, '推送目标')
@@ -539,19 +594,33 @@ function nativeToEditor (users, warnings) {
       const num = normalizeIdentifier(rawTarget.num, 'num')
       if (own(rawTarget, 'enabled')) flag(rawTarget.enabled, true, '目标 enabled')
       if (own(rawTarget, 'messages')) array(rawTarget.messages, '目标 messages')
+      const normalizedTarget = clone(rawTarget)
+      normalizedTarget.num = num
       const target = {
         platform: rawTarget.platform,
         enabled: flag(rawTarget.enabled, true, '目标 enabled'),
         type: rawTarget.type,
         id: num,
         customCount: 0,
-        _v3: clone(rawTarget),
+        _v3: normalizedTarget,
         _bindings: {}
       }
       SECTIONS.forEach(key => { target[key] = null })
-      ;(rawTarget.messages || []).forEach((message, index) => {
-        object(message, '消息')
-        if (typeof message.handler !== 'string' || !message.handler.trim()) throw new Error('消息 handler 不能为空')
+      ;(normalizedTarget.messages || []).forEach((rawMessage, index) => {
+        object(rawMessage, '消息')
+        const resolved = resolveMessageHandler(rawMessage, extraEventMap)
+        let message = rawMessage
+        if (resolved.migratedFromEvent) {
+          message = rebuildMessageWithHandler(rawMessage, resolved.handler)
+          normalizedTarget.messages[index] = message
+          migratedEventCount++
+        } else if (resolved.hadRedundantEvent) {
+          delete message.event
+          message.handler = resolved.handler
+          cleanedEventCount++
+        } else {
+          message.handler = resolved.handler
+        }
         if (message.params != null) object(message.params, '消息 params')
         const enabled = flag(message.enabled, true, '消息 enabled')
         const key = Object.keys(HANDLERS).find(k => HANDLERS[k] === message.handler)
@@ -569,6 +638,9 @@ function nativeToEditor (users, warnings) {
           if (target.live_report == null) {
             if (params.modules != null) object(params.modules, 'params.modules')
             target.live_report = fromReportModules(params.modules || reportDefaults(), enabled, warnings)
+            if (params.modules != null) {
+              message.params.modules = cleanBeta12ReportModules(params.modules, null)
+            }
             target._bindings.live_report = index
             bound = true
           }
@@ -610,7 +682,16 @@ function nativeToEditor (users, warnings) {
     })
     return up
   })
-  return users.length ? [{ ups }] : []
+  if (migratedEventCount > 0) {
+    warnings.push('检测到旧版 StarBot 3.0 的 event 字段格式，已自动将 ' + migratedEventCount + ' 条消息升级为 3.0-beta12 的 handler 字段')
+  }
+  if (cleanedEventCount > 0) {
+    warnings.push('已自动清理 ' + cleanedEventCount + ' 条消息中冗余的旧版 event 字段')
+  }
+  return {
+    groups: users.length ? [{ ups }] : [],
+    upgradedLegacyV3: migratedEventCount > 0 || cleanedEventCount > 0
+  }
 }
 
 function makeMessage (key, section, targetTypeValue, base, initial, warnings) {
@@ -824,10 +905,10 @@ export function importUserConfig (input, options = {}) {
   }
 
   const warnings = []
-  const groups = nativeToEditor(data, warnings)
+  const { groups, upgradedLegacyV3 } = nativeToEditor(data, warnings, options)
   const users = groups.length ? groups[0].ups : []
   exportUserConfig(users)
-  return { version: 3, users, warnings: [...new Set(warnings)] }
+  return { version: 3, upgradedLegacyV3, users, warnings: [...new Set(warnings)] }
 }
 
 export function exportUserConfig (users) {
