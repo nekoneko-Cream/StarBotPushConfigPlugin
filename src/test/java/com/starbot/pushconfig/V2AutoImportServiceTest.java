@@ -254,4 +254,91 @@ class V2AutoImportServiceTest {
         assertFalse(second.datasourceConverted());
         assertEquals(0, second.errorCount());
     }
+
+    @Test
+    void mergeModeAbortsAndPreservesExistingDatasourceAndSourceFileOnConversionFailure(@TempDir Path tempDir) throws Exception {
+        Path dsPath = tempDir.resolve("datasource.json");
+        Path v2File = tempDir.resolve("推送配置.json");
+
+        StarBotCoreProperties coreProps = new StarBotCoreProperties();
+        coreProps.getDatasource().setJsonPath(dsPath.toString());
+
+        StarBotPushConfigProperties pluginProps = new StarBotPushConfigProperties();
+        pluginProps.getV2Import().setEnabled(true);
+        pluginProps.getV2Import().setAutoConvertDatasource(true);
+        pluginProps.getV2Import().setWriteMode("merge");
+        pluginProps.getV2Import().setSourceFile(v2File.toString());
+        pluginProps.getV2Import().setDefaultPlatform("qq-onebot");
+
+        PushConfigMigrationService migration = new PushConfigMigrationService();
+        PushDataSourceService dsService = new PushDataSourceService(coreProps, pluginProps, migration, null, null, null, null);
+        V2AutoImportService autoImport = new V2AutoImportService(pluginProps, migration, dsService);
+
+        // Case 1: Existing datasource.json fails legacy event conversion -> must NOT overwrite datasource.json or delete 推送配置.json
+        String unconvertibleLegacyDs = """
+                [
+                  {
+                    "uid": "555555",
+                    "platform": "bilibili",
+                    "enabled": true,
+                    "targets": [
+                      {
+                        "platform": "qq-onebot",
+                        "type": 1,
+                        "num": "100001",
+                        "enabled": true,
+                        "messages": [
+                          { "enabled": true, "event": "com.example.UnknownLegacyEvent", "params": { "message": "keep-me" } }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+                """;
+        Files.writeString(dsPath, unconvertibleLegacyDs, StandardCharsets.UTF_8);
+        Files.writeString(v2File, SINGLE_BOT_V2, StandardCharsets.UTF_8);
+
+        V2AutoImportService.ScanSummary s1 = autoImport.scanNow(false);
+        assertFalse(s1.datasourceConverted());
+        assertEquals(0, s1.convertedCount());
+        assertTrue(s1.errorCount() >= 2, "Both datasource conversion and merge source import should report errors");
+        assertEquals(unconvertibleLegacyDs, Files.readString(dsPath, StandardCharsets.UTF_8), "Existing datasource.json must stay untouched");
+        assertTrue(Files.exists(v2File), "Source 推送配置.json must NOT be deleted when merge aborts");
+        assertEquals(SINGLE_BOT_V2, Files.readString(v2File, StandardCharsets.UTF_8));
+
+        // Case 2: Existing datasource.json has broken JSON syntax -> must NOT overwrite or delete
+        String brokenJson = "[{ \"uid\": \"555555\", broken";
+        Files.writeString(dsPath, brokenJson, StandardCharsets.UTF_8);
+        V2AutoImportService.ScanSummary s2 = autoImport.scanNow(false);
+        assertEquals(0, s2.convertedCount());
+        assertTrue(s2.errorCount() >= 2);
+        assertEquals(brokenJson, Files.readString(dsPath, StandardCharsets.UTF_8));
+        assertTrue(Files.exists(v2File));
+
+        // Case 3: Existing datasource.json is unconverted multi-bot V2 (pending mapping) -> merge must NOT overwrite it or delete source
+        Files.writeString(dsPath, MULTI_BOT_V2, StandardCharsets.UTF_8);
+        V2AutoImportService.ScanSummary s3 = autoImport.scanNow(false);
+        assertFalse(s3.datasourceConverted());
+        assertEquals(0, s3.convertedCount());
+        assertEquals(1, s3.pendingCount());
+        assertTrue(s3.errorCount() >= 1);
+        assertEquals(MULTI_BOT_V2, Files.readString(dsPath, StandardCharsets.UTF_8), "Pending multi-bot V2 datasource.json must NOT be overwritten");
+        assertTrue(Files.exists(v2File), "Source 推送配置.json must remain until datasource.json is resolved");
+
+        // Once multi-bot datasource.json is resolved, subsequent automatic scan must retry and cleanly merge all 3 users!
+        JSONObject resolved = autoImport.convertPendingFile(
+                V2AutoImportService.KEY_DATASOURCE,
+                Map.of("111111", "qq-bot-1", "222222", "qq-bot-2"),
+                "replace"
+        );
+        assertTrue(resolved.getBooleanValue("converted"));
+
+        V2AutoImportService.ScanSummary s4 = autoImport.scanNow(false);
+        assertEquals(1, s4.convertedCount(), "Preserved 推送配置.json should automatically retry and merge after datasource.json is fixed");
+        assertEquals(0, s4.errorCount());
+        assertFalse(Files.exists(v2File), "Source file should be deleted only after successful merge");
+
+        JSONArray merged = JSON.parseArray(Files.readString(dsPath, StandardCharsets.UTF_8));
+        assertEquals(3, merged.size(), "Merged datasource.json must contain both original users plus incoming user");
+    }
 }

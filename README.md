@@ -25,13 +25,18 @@
 
 ## 安装与使用
 
-1. 从 [Releases](https://github.com/nekoneko-Cream/StarBotPushConfigPlugin/releases) 下载 `starbot-push-config-plugin-1.0.2.jar`，放入 StarBot 3.0-beta12 的 `plugins/` 目录。
+1. 从 [Releases](https://github.com/nekoneko-Cream/StarBotPushConfigPlugin/releases) 下载 `starbot-push-config-plugin-1.0.3.jar`，放入 StarBot 3.0-beta12 的 `plugins/` 目录。
 2. 重启 StarBot，打开官方配置中心（默认 `http://127.0.0.1:7827/config`），登录后点击顶部 **「推送配置」** 即可使用（若浏览器缓存旧页请 `Ctrl+F5` 刷新）。
 3. 如需从 StarBot 2.0 迁移：
    - 直接将 2.0 的 `推送配置.json` 放入 StarBot 根目录即可自动转换并生效；
    - 或在「推送配置」页面直接把 `推送配置.json` 拖入转换区查看后再点击「保存并应用」。
 
 ## 更新日志
+
+### v1.0.3
+- 修复：在自动转换设为「合并（`merge`）」模式时，若现有 `datasource.json` 转换失败、语法损坏或仍为未转换的 2.0 格式，原实现会静默按空配置处理，进而覆盖现有 `datasource.json` 并删除导入源文件的问题。现在会严格中止合并，完整保留现有 `datasource.json` 与导入源文件。
+- 优化：根目录合并写回与原地升级均增加 SHA-256 revision 并发校验；当 `datasource.json` 修复或完成待映射转换后，先前保留的导入源文件会自动重试合并。
+- 修复：前端点击「立即检测」或保存 2.0 设置遇到检测/转换错误时，明确弹出错误详情而非提示未检测到文件。
 
 ### v1.0.2
 - 修复：导入、拖拽或自动检测早期 StarBot 3.0 使用旧版 `event` 字段的 `datasource.json` 时提示 `消息 handler 不能为空`、无法转换的问题。
@@ -56,7 +61,7 @@
 mvn -B clean package
 ```
 
-产物位于 `target/starbot-push-config-plugin-1.0.2.jar`。
+产物位于 `target/starbot-push-config-plugin-1.0.3.jar`。
 
 ### 重新编译前端页面（可选，需 Node 18+）
 

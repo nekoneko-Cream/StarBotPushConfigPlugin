@@ -12,7 +12,7 @@
 
     <groupId>com.starbot</groupId>
     <artifactId>starbot-push-config-plugin</artifactId>
-    <version>1.0.2</version>
+    <version>1.0.3</version>
     <name>StarBotPushConfigPlugin</name>
     <description>StarBot 3.0-beta12 推送配置可视化管理、直播报告全景预览与 2.0 自动转换插件</description>
     <url>https://github.com/nekoneko-Cream/StarBotPushConfigPlugin</url>

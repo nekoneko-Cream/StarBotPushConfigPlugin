@@ -3237,7 +3237,13 @@ const ConfigJsonPluginApp = {
         const summary = resp && resp.summary
         if (summary && (summary.convertedCount > 0 || summary.datasourceConverted)) {
           if (resp.state) await this.hydrate(resp.state)
-          this.$message.success({ message: (summary.messages || []).join('；') || '设置已保存并已完成 2.0 转换' })
+          if (summary.errorCount > 0) {
+            this.$message.warning({ message: (summary.messages || []).join('；'), duration: 12000, showClose: true })
+          } else {
+            this.$message.success({ message: (summary.messages || []).join('；') || '设置已保存并已完成转换' })
+          }
+        } else if (summary && summary.errorCount > 0) {
+          this.$message.error({ message: (summary.messages || []).join('；') || '转换检测失败', duration: 12000, showClose: true })
         } else {
           this.$message.success({ message: '2.0 自动转换设置已更新' })
         }
@@ -3258,7 +3264,13 @@ const ConfigJsonPluginApp = {
         const summary = resp && resp.summary
         if (summary && (summary.convertedCount > 0 || summary.datasourceConverted)) {
           if (resp.state) await this.hydrate(resp.state)
-          this.$message.success({ message: (summary.messages || []).join('；') || '已完成 2.0 转换并刷新配置' })
+          if (summary.errorCount > 0) {
+            this.$message.warning({ message: (summary.messages || []).join('；'), duration: 12000, showClose: true })
+          } else {
+            this.$message.success({ message: (summary.messages || []).join('；') || '已完成转换并刷新配置' })
+          }
+        } else if (summary && summary.errorCount > 0) {
+          this.$message.error({ message: (summary.messages || []).join('；') || '检测转换失败', duration: 12000, showClose: true })
         } else if (summary && summary.pendingCount > 0) {
           this.$message.warning({ message: (summary.messages || []).join('；') || '检测到多机器人 2.0 文件，请填写平台映射' })
         } else {

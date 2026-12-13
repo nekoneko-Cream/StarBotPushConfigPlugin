@@ -342,6 +342,9 @@ public class V2AutoImportService {
                             if (version == PushConfigMigrationService.FormatVersion.V2
                                     || this.migrationService.hasLegacyV3EventFormat(raw)) {
                                 dsConverted = convertRootDatasourceWithMappings(dsPath, raw, cfg.getBotPlatforms(), messages);
+                                if (dsConverted) {
+                                    this.lastFailedHash.remove(KEY_SOURCE_FILE);
+                                }
                             } else {
                                 this.pendingFiles.remove(KEY_DATASOURCE);
                             }
@@ -379,10 +382,11 @@ public class V2AutoImportService {
                     this.pendingFiles.remove(KEY_SOURCE_FILE);
                 } else {
                     String name = sourceFile.getFileName().toString();
+                    String dsHash = safeHashFile(dsPath);
                     try {
                         String raw = Files.readString(sourceFile, StandardCharsets.UTF_8);
-                        String hash = PushDataSourceService.sha256(raw);
-                        if (!manualTrigger && Objects.equals(this.lastFailedHash.get(KEY_SOURCE_FILE), hash)) {
+                        String failureKey = PushDataSourceService.sha256(raw) + ":" + dsHash;
+                        if (!manualTrigger && Objects.equals(this.lastFailedHash.get(KEY_SOURCE_FILE), failureKey)) {
                             skippedCount++;
                         } else if (StringUtils.isBlank(raw)) {
                             skippedCount++;
@@ -411,12 +415,12 @@ public class V2AutoImportService {
                                 hash,
                                 Instant.now().toString()
                         ));
-                        this.lastFailedHash.put(KEY_SOURCE_FILE, hash);
+                        this.lastFailedHash.put(KEY_SOURCE_FILE, hash + ":" + dsHash);
                         messages.add("待映射多机器人 2.0 文件：" + name + "（缺少 " + String.join(", ", missing.getMissingBots()) + "）");
                     } catch (Exception e) {
                         errorCount++;
                         String hash = safeHashFile(sourceFile);
-                        this.lastFailedHash.put(KEY_SOURCE_FILE, hash);
+                        this.lastFailedHash.put(KEY_SOURCE_FILE, hash + ":" + dsHash);
                         recordHistory("error", name, e.getMessage(), List.of());
                         messages.add("转换文件 " + name + " 失败：" + e.getMessage());
                         log.warn("自动转换 2.0 文件 {} 失败: {}", name, e.getMessage());
@@ -454,6 +458,7 @@ public class V2AutoImportService {
             List<String> messages = new ArrayList<>();
             if (KEY_DATASOURCE.equals(key)) {
                 convertRootDatasourceWithMappings(file, raw, mergedPlatforms, messages);
+                this.lastFailedHash.remove(KEY_SOURCE_FILE);
             } else {
                 String mode = StringUtils.isBlank(writeModeOverride) ? cfg.getWriteMode() : writeModeOverride;
                 convertSourceFileWithOptions(file, raw, mergedPlatforms, mode, messages);
@@ -492,7 +497,8 @@ public class V2AutoImportService {
                 botPlatforms
         );
         PushConfigMigrationService.ConversionResult converted = this.migrationService.convert(raw, opts);
-        this.dataSourceService.applyUsers(converted.users(), null, true, "v2-root-auto");
+        String expectedRevision = PushDataSourceService.sha256(raw);
+        this.dataSourceService.applyUsers(converted.users(), expectedRevision, true, "v2-root-auto");
         this.pendingFiles.remove(KEY_DATASOURCE);
         String label = converted.sourceVersion() == PushConfigMigrationService.FormatVersion.V2
                 ? "2.0"
@@ -518,14 +524,22 @@ public class V2AutoImportService {
         );
         PushConfigMigrationService.ConversionResult converted = this.migrationService.convert(raw, opts);
 
-        JSONArray existingUsers = readCurrentV3UsersOrEmpty();
-        JSONArray combined = this.migrationService.combineUsers(existingUsers, converted.users(), writeMode);
-        this.dataSourceService.applyUsers(combined, null, true, "v2-import");
+        boolean mergeMode = "merge".equalsIgnoreCase(writeMode);
+        JSONArray combined;
+        String expectedRevision = null;
+        if (mergeMode) {
+            ExistingDatasource existing = readCurrentUsersForMerge(opts);
+            expectedRevision = existing.revision();
+            combined = this.migrationService.combineUsers(existing.users(), converted.users(), "merge");
+        } else {
+            combined = converted.users();
+        }
+        this.dataSourceService.applyUsers(combined, expectedRevision, true, "v2-import");
 
-        // Delete 2.0 source file directly after writing datasource.json (no backup / no archive folder)
+        // Delete source file only after datasource.json has been validated and written atomically
         Files.deleteIfExists(sourceFile);
 
-        String modeLabel = "merge".equalsIgnoreCase(writeMode) ? "合并更新" : "整份替换";
+        String modeLabel = mergeMode ? "合并更新" : "整份替换";
         String msg = "已自动将 " + sourceFile.getFileName() + " 转换为 3.0-beta12 格式写入 datasource.json（"
                 + modeLabel + "，" + converted.userCount() + " 位主播 / " + converted.targetCount() + " 个目标），并已删除原 2.0 文件";
         messages.add(msg);
@@ -533,29 +547,47 @@ public class V2AutoImportService {
         log.info("{}", msg);
     }
 
-    private JSONArray readCurrentV3UsersOrEmpty() {
+    private record ExistingDatasource(JSONArray users, String revision) {
+    }
+
+    /**
+     * Reads and validates the current datasource.json strictly for merge mode.
+     * Never silently falls back to an empty array when datasource.json exists with non-blank
+     * content that cannot be read, parsed, or converted, preventing merge from degenerating into overwrite.
+     */
+    private ExistingDatasource readCurrentUsersForMerge(PushConfigMigrationService.ConversionOptions opts) throws IOException {
         Path dsPath = this.dataSourceService.getDatasourcePath();
+        if (!Files.exists(dsPath)) {
+            return new ExistingDatasource(new JSONArray(), PushDataSourceService.sha256("[]"));
+        }
         if (!Files.isRegularFile(dsPath)) {
-            return new JSONArray();
+            throw new IllegalArgumentException("合并模式中止：当前 datasource.json 路径不是普通文件，已保留现有配置与导入源文件");
+        }
+        String raw;
+        try {
+            raw = Files.readString(dsPath, StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            throw new IOException("合并模式中止：读取现有 datasource.json 失败（" + e.getMessage() + "），已保留现有配置与导入源文件", e);
+        }
+        String revision = PushDataSourceService.sha256(raw);
+        if (StringUtils.isBlank(raw)) {
+            return new ExistingDatasource(new JSONArray(), revision);
         }
         try {
-            String raw = Files.readString(dsPath, StandardCharsets.UTF_8);
-            if (StringUtils.isBlank(raw)) {
-                return new JSONArray();
+            PushConfigMigrationService.FormatVersion version = this.migrationService.detectVersion(raw);
+            if (version != PushConfigMigrationService.FormatVersion.V3) {
+                throw new IllegalArgumentException(
+                        "当前 datasource.json 仍为未转换的 StarBot 2.0 格式，无法直接合并，请先完成 datasource.json 转换或改用整份替换模式"
+                );
             }
-            if (this.migrationService.detectVersion(raw) == PushConfigMigrationService.FormatVersion.V3) {
-                if (this.migrationService.hasLegacyV3EventFormat(raw)) {
-                    PushConfigMigrationService.ConversionOptions opts = PushConfigMigrationService.ConversionOptions.of(
-                            this.dataSourceService.resolveDefaultTargetPlatform(),
-                            Map.of()
-                    );
-                    return this.migrationService.convert(raw, opts).users();
-                }
-                return PushConfigMigrationService.parseRootArray(raw);
-            }
-        } catch (Exception ignored) {
+            PushConfigMigrationService.ConversionResult normalized = this.migrationService.convert(raw, opts);
+            return new ExistingDatasource(normalized.users(), revision);
+        } catch (RuntimeException e) {
+            throw new IllegalArgumentException(
+                    "合并模式中止：现有 datasource.json 无法解析或转换（" + e.getMessage() + "），已保留现有配置与导入源文件",
+                    e
+            );
         }
-        return new JSONArray();
     }
 
     public void startOrRestartWatcher() {
