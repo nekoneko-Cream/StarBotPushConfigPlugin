@@ -723,7 +723,7 @@
         tabButton.addEventListener('click', () => activatePushTab());
         tabs.addEventListener('click', event => {
             const btn = event.target.closest('.starbot-tab');
-            if (!btn || btn === tabButton) return;
+            if (!btn || btn === tabButton || btn.disabled) return;
             deactivatePushTab();
         }, true);
     }

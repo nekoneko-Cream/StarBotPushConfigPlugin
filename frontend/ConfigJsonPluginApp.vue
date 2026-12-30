@@ -65,17 +65,17 @@
       <div class="sb-v2-head">
         <div>
           <h3>2.0 配置自动转换</h3>
-          <p class="sb-section-description">把 StarBot 2.0 的「推送配置.json」放到 StarBot 根目录即可自动转换为 3.0-beta12 格式写入 datasource.json，由 StarBot 自动加载。</p>
+          <p class="sb-section-description">把 StarBot 2.0 的「推送配置.json」放到 StarBot 根目录或 data 目录即可自动转换为 3.0-beta13 格式写入 {{ datasourceDisplayPath }}，由 StarBot 自动加载。</p>
         </div>
         <button type="button" class="sb-btn sb-small" :disabled="busy || !loaded" @click="scanV2Now"><i class="el-icon-search"></i>立即检测</button>
       </div>
       <div class="sb-v2-grid">
         <div class="sb-switch-row" :class="{ 'is-on': v2Settings.enabled }">
-          <span>自动检测转换根目录 <code>推送配置.json</code><small>转换写入 datasource.json 后自动删除 2.0 原文件，不生成备份</small></span>
-          <SbSwitch v-model="v2Settings.enabled" :disabled="busy || !loaded" title="自动检测转换根目录 推送配置.json" @change="saveV2Settings"/>
+          <span>自动检测转换 <code>推送配置.json</code><small>支持根目录或 data 目录；转换写入 {{ datasourceDisplayPath }} 后自动删除 2.0 原文件，不生成备份</small></span>
+          <SbSwitch v-model="v2Settings.enabled" :disabled="busy || !loaded" title="自动检测转换 推送配置.json" @change="saveV2Settings"/>
         </div>
         <div class="sb-switch-row" :class="{ 'is-on': v2Settings.autoConvertDatasource }">
-          <span>同时检测旧版 <code>datasource.json</code><small>2.0 或旧版 3.0（event 字段）配置保存为 datasource.json 时原地升级</small></span>
+          <span>同时检测旧版 <code>{{ datasourceDisplayPath }}</code><small>2.0 或旧版 3.0（event 字段）配置保存为 {{ datasourceDisplayPath }} 时原地升级</small></span>
           <SbSwitch v-model="v2Settings.autoConvertDatasource" :disabled="busy || !loaded" title="同时检测旧版 datasource.json" @change="saveV2Settings"/>
         </div>
       </div>
@@ -93,7 +93,7 @@
       </div>
       <div v-for="item in pendingFiles" :key="item.key" class="sb-notice sb-pending">
         <div>
-          <strong>根目录多机器人 2.0 文件「{{ item.filename }}」等待映射</strong>
+          <strong>多机器人 2.0 文件「{{ item.filename }}」等待映射</strong>
           <div>缺少发送平台映射的机器人：{{ (item.missingBots || []).join('、') }}</div>
         </div>
         <div class="sb-pending-actions">
@@ -119,7 +119,7 @@
     </div>
 
     <el-dialog title="编辑完整 JSON" custom-class="roundDialog" :visible.sync="rawVisible" width="75%">
-      <p class="sb-dialog-note">可编辑自定义处理器和全部参数。点击“载入编辑器”后，需再点击“保存并应用”才会写入 datasource.json。</p>
+      <p class="sb-dialog-note">可编辑自定义处理器和全部参数。点击“载入编辑器”后，需再点击“保存并应用”才会写入 {{ datasourceDisplayPath }}。</p>
       <el-input type="textarea" :rows="18" spellcheck="false" v-model="rawJson"/>
       <span slot="footer">
         <el-button plain @click="rawVisible = false">取消</el-button>
@@ -129,7 +129,7 @@
 
     <el-dialog title="多机器人 2.0 文件平台映射" custom-class="roundDialog" :visible.sync="pendingMappingVisible">
       <p class="sb-dialog-note">
-        根目录文件 <strong>{{ activePending ? activePending.filename : '' }}</strong> 包含多个 2.0 机器人，请填写各机器人对应的 3.0 发送平台名称（转换写入 datasource.json 后自动删除原 2.0 文件）。
+        文件 <strong>{{ activePending ? activePending.filename : '' }}</strong> 包含多个 2.0 机器人，请填写各机器人对应的 3.0 发送平台名称（转换写入 {{ datasourceDisplayPath }} 后自动删除原 2.0 文件）。
       </p>
       <el-form label-width="140px" @submit.native.prevent>
         <el-form-item v-for="row in pendingMappingRows" :key="row.qq" :label="'机器人 ' + row.qq">
@@ -187,6 +187,15 @@ export default {
     }
   },
   computed: {
+    datasourceDisplayPath () {
+      const raw = this.remote && this.remote.datasourcePath ? String(this.remote.datasourcePath).replace(/\\/g, '/') : ''
+      if (!raw) return 'data/datasource.json'
+      const parts = raw.split('/').filter(Boolean)
+      if (parts.length >= 2 && parts[parts.length - 2].toLowerCase() === 'data') {
+        return 'data/' + parts[parts.length - 1]
+      }
+      return parts[parts.length - 1] || 'data/datasource.json'
+    },
     statusState () {
       if (!this.loaded) return 'pending'
       if (this.needsReload) return 'error'
@@ -196,9 +205,9 @@ export default {
     statusText () {
       if (!this.loaded) return '正在连接 StarBot 配置管理接口…'
       if (this.needsReload) return '正式配置已在外部变化，请点击“读取配置”刷新后再保存'
-      if (this.dirty) return '有未保存的修改 · 点击“保存并应用”写入 datasource.json'
+      if (this.dirty) return '有未保存的修改 · 点击“保存并应用”写入 ' + this.datasourceDisplayPath
       if (this.remote && this.remote.hasDraft) return '正在编辑服务器草稿 · 尚未应用到机器人'
-      return '已与 datasource.json 同步 · StarBot 会自动热重载'
+      return '已与 ' + this.datasourceDisplayPath + ' 同步 · StarBot 会自动热重载'
     },
     liveCheckedText () {
       if (this.liveError) return '直播状态获取失败：' + this.liveError
@@ -532,7 +541,7 @@ export default {
       }
       if (upgradedLegacyV3) {
         this.$message.warning({
-          message: '当前 datasource.json 仍使用旧版 3.0 的 event 字段，已自动升级为 beta12 handler 格式，点击顶部“保存并应用”即可写回生效',
+          message: '当前 ' + this.datasourceDisplayPath + ' 仍使用旧版 3.0 的 event 字段，已自动升级为 beta13 handler 格式，点击顶部“保存并应用”即可写回生效',
           duration: 12000,
           showClose: true
         })
@@ -608,7 +617,7 @@ export default {
         this.dirty = false
         this.needsReload = false
         this.notifyHostBadge()
-        this.$message.success({ message: '已保存并应用到 datasource.json，StarBot 将自动热重载' })
+        this.$message.success({ message: '已保存并应用到 ' + this.datasourceDisplayPath + '，StarBot 将自动热重载' })
       } catch (err) {
         this.showError(err)
       } finally {
@@ -694,7 +703,7 @@ export default {
         } else if (summary && summary.pendingCount > 0) {
           this.$message.warning({ message: (summary.messages || []).join('；') || '检测到多机器人 2.0 文件，请填写平台映射' })
         } else {
-          this.$message.info({ message: '未在根目录检测到待转换的 2.0「推送配置.json」' })
+          this.$message.info({ message: '未在根目录或 data 目录检测到待转换的 2.0「推送配置.json」' })
         }
       } catch (err) {
         this.showError(err)

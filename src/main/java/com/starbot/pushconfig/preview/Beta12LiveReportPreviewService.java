@@ -130,7 +130,7 @@ public class Beta12LiveReportPreviewService {
     public PreviewResult renderPreview(JSONObject modulesJson, String uid, String uname, String roomId) {
         ClassLoader cl = resolveBilibiliClassLoader();
         if (cl == null) {
-            throw new IllegalStateException("未检测到 starbot-bilibili 插件，无法使用 beta12 原生画师渲染直播报告预览");
+            throw new IllegalStateException("未检测到 starbot-bilibili 插件，无法使用 3.0-beta13 原生画师渲染直播报告预览");
         }
         FontService fontService = this.fontServiceProvider != null ? this.fontServiceProvider.getIfAvailable() : null;
         StarBotCommonPainterFactory painterFactory = this.painterFactoryProvider != null ? this.painterFactoryProvider.getIfAvailable() : null;
@@ -157,7 +157,7 @@ public class Beta12LiveReportPreviewService {
             try {
                 JSONObject effectiveModules = normalizePreviewModules(modulesJson);
                 if (isCompletelyDisabled(effectiveModules)) {
-                    return new PreviewResult(true, "", "当前所有直播报告模块均已关闭（或排序列表为空且基本信息关闭），下播时不会生成报告图片", "beta12-native");
+                    return new PreviewResult(true, "", "当前所有直播报告模块均已关闭（或排序列表为空且基本信息关闭），下播时不会生成报告图片", "beta13-native");
                 }
 
                 String previewUid = StringUtils.isBlank(uid) ? "22637261" : uid.strip();
@@ -188,7 +188,7 @@ public class Beta12LiveReportPreviewService {
                         Integer.class, Long.class, String.class, String.class, String.class, String.class
                 ).newInstance(
                         previewUid, previewUname, previewRoomId, "preview://avatar/up-" + previewUid,
-                        1, startTimeMs, "StarBot 3.0-beta12 直播报告预览示例", "", "虚拟主播", "虚拟日常"
+                        1, startTimeMs, "StarBot 3.0-beta13 直播报告预览示例", "", "虚拟主播", "虚拟日常"
                 );
 
                 Map<String, String> viewerNames = buildViewerNames();

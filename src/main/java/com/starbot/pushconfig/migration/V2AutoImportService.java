@@ -55,6 +55,7 @@ public class V2AutoImportService {
     private static final Logger log = LoggerFactory.getLogger(V2AutoImportService.class);
     private static final int MAX_HISTORY = 50;
     public static final String KEY_SOURCE_FILE = "__source__";
+    public static final String KEY_DATA_SOURCE_FILE = "__data_source__";
     public static final String KEY_DATASOURCE = "__datasource__";
 
     private final StarBotPushConfigProperties pluginProperties;
@@ -155,7 +156,12 @@ public class V2AutoImportService {
         synchronized (this.scanLock) {
             Path settingsFile = getSettingsFile();
             if (!Files.isRegularFile(settingsFile)) {
-                return;
+                Path legacyFile = Path.of(".push-config-editor", "v2-settings.json").toAbsolutePath().normalize();
+                if (!legacyFile.equals(settingsFile) && Files.isRegularFile(legacyFile)) {
+                    settingsFile = legacyFile;
+                } else {
+                    return;
+                }
             }
             try {
                 JSONObject saved = JSON.parseObject(Files.readString(settingsFile, StandardCharsets.UTF_8));
@@ -290,14 +296,46 @@ public class V2AutoImportService {
         return Path.of(configured).toAbsolutePath().normalize();
     }
 
+    /**
+     * Resolves all watched 2.0 source file candidates.
+     * In StarBot 3.0-beta13, datasource.json moved to data/datasource.json; when sourceFile is a bare
+     * filename (default: 推送配置.json), both root/推送配置.json and data/推送配置.json are supported.
+     */
+    public Map<String, Path> resolveSourceCandidates() {
+        Map<String, Path> candidates = new LinkedHashMap<>();
+        String configured = this.pluginProperties != null && this.pluginProperties.getV2Import() != null
+                ? this.pluginProperties.getV2Import().getSourceFile()
+                : "推送配置.json";
+        if (StringUtils.isBlank(configured)) {
+            configured = "推送配置.json";
+        }
+        Path rawPath = Path.of(configured);
+        Path primary = rawPath.toAbsolutePath().normalize();
+        candidates.put(KEY_SOURCE_FILE, primary);
+
+        if (!rawPath.isAbsolute() && rawPath.getParent() == null) {
+            Path dsParent = this.dataSourceService.getDatasourcePath().getParent();
+            if (dsParent != null) {
+                Path secondary = dsParent.resolve(rawPath.getFileName()).toAbsolutePath().normalize();
+                if (!secondary.equals(primary)) {
+                    candidates.put(KEY_DATA_SOURCE_FILE, secondary);
+                }
+            }
+        }
+        return candidates;
+    }
+
     public JSONObject getStatus() {
         StarBotPushConfigProperties.V2Import cfg = this.pluginProperties.getV2Import();
-        Path sourceFile = resolveSourceFile();
+        Map<String, Path> candidates = resolveSourceCandidates();
+        Path sourceFile = candidates.get(KEY_SOURCE_FILE);
+        boolean anyExists = candidates.values().stream().anyMatch(Files::isRegularFile);
         JSONObject status = new JSONObject();
         status.put("enabled", cfg.isEnabled());
         status.put("sourceFile", sourceFile.toString());
+        status.put("sourceFiles", candidates.values().stream().map(Path::toString).toList());
         status.put("sourceFileRaw", cfg.getSourceFile());
-        status.put("sourceFileExists", Files.isRegularFile(sourceFile));
+        status.put("sourceFileExists", anyExists);
         status.put("autoConvertDatasource", cfg.isAutoConvertDatasource());
         status.put("writeMode", cfg.getWriteMode());
         status.put("defaultPlatform", this.dataSourceService.resolveDefaultTargetPlatform());
@@ -344,6 +382,7 @@ public class V2AutoImportService {
                                 dsConverted = convertRootDatasourceWithMappings(dsPath, raw, cfg.getBotPlatforms(), messages);
                                 if (dsConverted) {
                                     this.lastFailedHash.remove(KEY_SOURCE_FILE);
+                                    this.lastFailedHash.remove(KEY_DATA_SOURCE_FILE);
                                 }
                             } else {
                                 this.pendingFiles.remove(KEY_DATASOURCE);
@@ -361,32 +400,40 @@ public class V2AutoImportService {
                                 hash,
                                 Instant.now().toString()
                         ));
-                        messages.add("根目录 datasource.json 为多机器人 2.0 格式，等待补充平台映射：" + String.join(", ", missing.getMissingBots()));
+                        messages.add("数据源 " + dsPath.getFileName() + " 为多机器人 2.0 格式，等待补充平台映射：" + String.join(", ", missing.getMissingBots()));
                     } catch (Exception e) {
                         errorCount++;
-                        messages.add("检测根目录 datasource.json 失败：" + e.getMessage());
-                        log.warn("检测根目录 datasource.json 失败: {}", e.getMessage());
+                        messages.add("检测数据源 " + dsPath.getFileName() + " 失败：" + e.getMessage());
+                        log.warn("检测数据源 {} 失败: {}", dsPath, e.getMessage());
                     }
                 } else {
                     this.pendingFiles.remove(KEY_DATASOURCE);
                 }
             }
 
-            // 2. Check root StarBot 2.0 file (default: 推送配置.json)
+            // 2. Check StarBot 2.0 file candidates (default: 推送配置.json in root and data/)
             if (cfg.isEnabled() || manualTrigger) {
-                Path sourceFile = resolveSourceFile();
-                if (!Files.isRegularFile(sourceFile)) {
-                    this.pendingFiles.remove(KEY_SOURCE_FILE);
-                } else if (sourceFile.equals(dsPath)) {
-                    // Already handled above
-                    this.pendingFiles.remove(KEY_SOURCE_FILE);
-                } else {
+                Map<String, Path> candidates = resolveSourceCandidates();
+                if (!candidates.containsKey(KEY_DATA_SOURCE_FILE)) {
+                    this.pendingFiles.remove(KEY_DATA_SOURCE_FILE);
+                }
+                for (Map.Entry<String, Path> entry : candidates.entrySet()) {
+                    String candidateKey = entry.getKey();
+                    Path sourceFile = entry.getValue();
+                    if (!Files.isRegularFile(sourceFile)) {
+                        this.pendingFiles.remove(candidateKey);
+                        continue;
+                    }
+                    if (sourceFile.equals(dsPath)) {
+                        this.pendingFiles.remove(candidateKey);
+                        continue;
+                    }
                     String name = sourceFile.getFileName().toString();
                     String dsHash = safeHashFile(dsPath);
                     try {
                         String raw = Files.readString(sourceFile, StandardCharsets.UTF_8);
                         String failureKey = PushDataSourceService.sha256(raw) + ":" + dsHash;
-                        if (!manualTrigger && Objects.equals(this.lastFailedHash.get(KEY_SOURCE_FILE), failureKey)) {
+                        if (!manualTrigger && Objects.equals(this.lastFailedHash.get(candidateKey), failureKey)) {
                             skippedCount++;
                         } else if (StringUtils.isBlank(raw)) {
                             skippedCount++;
@@ -398,15 +445,15 @@ public class V2AutoImportService {
                                 messages.add("跳过非旧版格式文件：" + name);
                             } else {
                                 convertSourceFileWithOptions(sourceFile, raw, cfg.getBotPlatforms(), cfg.getWriteMode(), messages);
-                                this.pendingFiles.remove(KEY_SOURCE_FILE);
-                                this.lastFailedHash.remove(KEY_SOURCE_FILE);
+                                this.pendingFiles.remove(candidateKey);
+                                this.lastFailedHash.remove(candidateKey);
                                 convertedCount++;
                             }
                         }
                     } catch (MissingBotPlatformMappingException missing) {
                         String hash = safeHashFile(sourceFile);
-                        this.pendingFiles.put(KEY_SOURCE_FILE, new PendingFile(
-                                KEY_SOURCE_FILE,
+                        this.pendingFiles.put(candidateKey, new PendingFile(
+                                candidateKey,
                                 name,
                                 sourceFile.toString(),
                                 missing.getMissingBots(),
@@ -415,15 +462,15 @@ public class V2AutoImportService {
                                 hash,
                                 Instant.now().toString()
                         ));
-                        this.lastFailedHash.put(KEY_SOURCE_FILE, hash + ":" + dsHash);
+                        this.lastFailedHash.put(candidateKey, hash + ":" + dsHash);
                         messages.add("待映射多机器人 2.0 文件：" + name + "（缺少 " + String.join(", ", missing.getMissingBots()) + "）");
                     } catch (Exception e) {
                         errorCount++;
                         String hash = safeHashFile(sourceFile);
-                        this.lastFailedHash.put(KEY_SOURCE_FILE, hash + ":" + dsHash);
+                        this.lastFailedHash.put(candidateKey, hash + ":" + dsHash);
                         recordHistory("error", name, e.getMessage(), List.of());
                         messages.add("转换文件 " + name + " 失败：" + e.getMessage());
-                        log.warn("自动转换 2.0 文件 {} 失败: {}", name, e.getMessage());
+                        log.warn("自动转换 2.0 文件 {} 失败: {}", sourceFile, e.getMessage());
                     }
                 }
             }
@@ -459,6 +506,7 @@ public class V2AutoImportService {
             if (KEY_DATASOURCE.equals(key)) {
                 convertRootDatasourceWithMappings(file, raw, mergedPlatforms, messages);
                 this.lastFailedHash.remove(KEY_SOURCE_FILE);
+                this.lastFailedHash.remove(KEY_DATA_SOURCE_FILE);
             } else {
                 String mode = StringUtils.isBlank(writeModeOverride) ? cfg.getWriteMode() : writeModeOverride;
                 convertSourceFileWithOptions(file, raw, mergedPlatforms, mode, messages);
@@ -503,7 +551,7 @@ public class V2AutoImportService {
         String label = converted.sourceVersion() == PushConfigMigrationService.FormatVersion.V2
                 ? "2.0"
                 : "旧版 3.0（event 字段）";
-        String msg = "已自动将根目录 " + label + " datasource.json 原地转为 3.0-beta12 格式（"
+        String msg = "已自动将 " + label + " " + dsPath.getFileName() + " 原地转为 3.0-beta13 格式（"
                 + converted.userCount() + " 位主播 / " + converted.targetCount() + " 个目标）";
         messages.add(msg);
         recordHistory("converted", dsPath.getFileName().toString(), msg, converted.warnings());
@@ -540,7 +588,7 @@ public class V2AutoImportService {
         Files.deleteIfExists(sourceFile);
 
         String modeLabel = mergeMode ? "合并更新" : "整份替换";
-        String msg = "已自动将 " + sourceFile.getFileName() + " 转换为 3.0-beta12 格式写入 datasource.json（"
+        String msg = "已自动将 " + sourceFile.getFileName() + " 转换为 3.0-beta13 格式写入 " + this.dataSourceService.getDatasourcePath().getFileName() + "（"
                 + modeLabel + "，" + converted.userCount() + " 位主播 / " + converted.targetCount() + " 个目标），并已删除原 2.0 文件";
         messages.add(msg);
         recordHistory("converted", sourceFile.getFileName().toString(), msg, converted.warnings());
@@ -606,29 +654,46 @@ public class V2AutoImportService {
                 });
 
                 Map<WatchKey, Path> keyMap = new LinkedHashMap<>();
-                Path sourceFile = resolveSourceFile();
-                Path sourceParent = sourceFile.getParent();
-                if (cfg.isEnabled() && sourceParent != null) {
-                    if (Files.isDirectory(sourceParent)) {
-                        WatchKey key = sourceParent.register(
-                                this.watchService,
-                                StandardWatchEventKinds.ENTRY_CREATE,
-                                StandardWatchEventKinds.ENTRY_MODIFY
-                        );
-                        keyMap.put(key, sourceParent);
-                        this.activeWatchedFile = sourceFile.toString();
+                Map<Path, List<String>> watchedFilesByDir = new LinkedHashMap<>();
+                Map<String, Path> candidates = resolveSourceCandidates();
+                Path primarySource = candidates.get(KEY_SOURCE_FILE);
+
+                if (cfg.isEnabled()) {
+                    for (Path candidate : candidates.values()) {
+                        Path parent = candidate.getParent();
+                        if (parent == null) {
+                            continue;
+                        }
+                        if (!Files.exists(parent)) {
+                            Files.createDirectories(parent);
+                        }
+                        if (Files.isDirectory(parent)) {
+                            watchedFilesByDir.computeIfAbsent(parent, k -> new ArrayList<>())
+                                    .add(candidate.getFileName().toString());
+                        }
                     }
+                    this.activeWatchedFile = primarySource.toString();
                 }
 
                 Path dsPath = this.dataSourceService.getDatasourcePath();
                 Path dsParent = dsPath.getParent();
-                if (cfg.isAutoConvertDatasource() && dsParent != null && Files.isDirectory(dsParent) && !keyMap.containsValue(dsParent)) {
-                    WatchKey dsKey = dsParent.register(
+                if (cfg.isAutoConvertDatasource() && dsParent != null) {
+                    if (!Files.exists(dsParent)) {
+                        Files.createDirectories(dsParent);
+                    }
+                    if (Files.isDirectory(dsParent)) {
+                        watchedFilesByDir.computeIfAbsent(dsParent, k -> new ArrayList<>())
+                                .add(dsPath.getFileName().toString());
+                    }
+                }
+
+                for (Path dir : watchedFilesByDir.keySet()) {
+                    WatchKey key = dir.register(
                             this.watchService,
                             StandardWatchEventKinds.ENTRY_CREATE,
                             StandardWatchEventKinds.ENTRY_MODIFY
                     );
-                    keyMap.put(dsKey, dsParent);
+                    keyMap.put(key, dir);
                 }
 
                 if (keyMap.isEmpty()) {
@@ -638,19 +703,17 @@ public class V2AutoImportService {
 
                 this.watcherRunning = true;
                 WatchService localWatch = this.watchService;
-                Path sourceFileName = sourceFile.getFileName();
-                Path dsFileName = dsPath.getFileName();
 
                 this.watchThread = new Thread(
-                        () -> runWatchLoop(localWatch, keyMap, sourceParent, sourceFileName, dsParent, dsFileName),
+                        () -> runWatchLoop(localWatch, keyMap, watchedFilesByDir),
                         "starbot-v2-import-watcher"
                 );
                 this.watchThread.setDaemon(true);
                 this.watchThread.start();
-                log.info("已启动根目录 2.0 推送配置监听（目标文件: {}，同时检测 datasource.json: {}）",
-                        sourceFile, cfg.isAutoConvertDatasource());
+                log.info("已启动 2.0 推送配置监听（监听文件: {}，数据源: {}，自动升级旧版数据源: {}）",
+                        candidates.values(), dsPath, cfg.isAutoConvertDatasource());
             } catch (IOException e) {
-                log.error("启动根目录 2.0 推送配置监听失败", e);
+                log.error("启动 2.0 推送配置监听失败", e);
                 stopWatcher();
             }
         }
@@ -659,10 +722,7 @@ public class V2AutoImportService {
     private void runWatchLoop(
             WatchService ws,
             Map<WatchKey, Path> keyMap,
-            Path sourceParent,
-            Path sourceFileName,
-            Path dsParent,
-            Path dsFileName
+            Map<Path, List<String>> watchedFilesByDir
     ) {
         while (this.watcherRunning) {
             WatchKey key;
@@ -672,6 +732,7 @@ public class V2AutoImportService {
                 break;
             }
             Path dir = keyMap.get(key);
+            List<String> expectedNames = dir != null ? watchedFilesByDir.getOrDefault(dir, List.of()) : List.of();
             boolean relevant = false;
             for (WatchEvent<?> event : key.pollEvents()) {
                 if (event.kind() == StandardWatchEventKinds.OVERFLOW) {
@@ -683,10 +744,11 @@ public class V2AutoImportService {
                     continue;
                 }
                 String name = filename.toString();
-                if (dir != null && dir.equals(sourceParent) && sourceFileName != null && name.equalsIgnoreCase(sourceFileName.toString())) {
-                    relevant = true;
-                } else if (dir != null && dir.equals(dsParent) && dsFileName != null && name.equalsIgnoreCase(dsFileName.toString())) {
-                    relevant = true;
+                for (String expected : expectedNames) {
+                    if (name.equalsIgnoreCase(expected)) {
+                        relevant = true;
+                        break;
+                    }
                 }
             }
             boolean valid = key.reset();

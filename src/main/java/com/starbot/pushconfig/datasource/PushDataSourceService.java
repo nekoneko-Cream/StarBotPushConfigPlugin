@@ -137,9 +137,9 @@ public class PushDataSourceService {
     public Path getDatasourcePath() {
         String configured = this.coreProperties != null && this.coreProperties.getDatasource() != null
                 ? this.coreProperties.getDatasource().getJsonPath()
-                : "datasource.json";
+                : "data/datasource.json";
         if (StringUtils.isBlank(configured)) {
-            configured = "datasource.json";
+            configured = "data/datasource.json";
         }
         return Path.of(configured).toAbsolutePath().normalize();
     }
@@ -407,7 +407,7 @@ public class PushDataSourceService {
         try {
             PushConfigMigrationService.FormatVersion version = this.migrationService.detectVersion(rawJson);
             if (version == PushConfigMigrationService.FormatVersion.V2) {
-                return new ValidationReport(false, List.of("当前文件仍为 StarBot 2.0 格式，请先转换为 3.0-beta12 格式"), List.of(), 0, 0, 0);
+                return new ValidationReport(false, List.of("当前文件仍为 StarBot 2.0 格式，请先转换为 3.0-beta13 格式"), List.of(), 0, 0, 0);
             }
             return validateUsers(PushConfigMigrationService.parseRootArray(rawJson));
         } catch (RuntimeException e) {
@@ -511,7 +511,7 @@ public class PushDataSourceService {
                             if (StringUtils.isBlank(handler)) {
                                 String legacyEvent = msg.getString("event");
                                 if (StringUtils.isNotBlank(legacyEvent)) {
-                                    errors.add("目标 " + tNum + " 第 " + (m + 1) + " 条消息仍使用旧版 event 字段（" + legacyEvent + "），请先转换为 3.0-beta12 的 handler 字段");
+                                    errors.add("目标 " + tNum + " 第 " + (m + 1) + " 条消息仍使用旧版 event 字段（" + legacyEvent + "），请先转换为 3.0-beta13 的 handler 字段");
                                 } else {
                                     errors.add("目标 " + tNum + " 第 " + (m + 1) + " 条消息缺失 handler 字段");
                                 }
@@ -556,7 +556,7 @@ public class PushDataSourceService {
             }
             for (String removed : Beta12ReportSchema.REMOVED_BETA10_REPORT_FIELDS) {
                 if (modules.containsKey(removed)) {
-                    warnings.add("目标 " + targetNum + " 的直播报告包含 beta12 已移除的旧字段：" + removed);
+                    warnings.add("目标 " + targetNum + " 的直播报告包含 3.0-beta13 已移除的旧字段：" + removed);
                 }
             }
             if (modules.containsKey("sequence") && modules.get("sequence") != null) {
@@ -566,7 +566,7 @@ public class PushDataSourceService {
                     for (Object rawItem : seq) {
                         String item = rawItem == null ? "" : rawItem.toString();
                         if (Beta12ReportSchema.REMOVED_BETA10_SEQUENCE_KEYS.contains(item)) {
-                            warnings.add("目标 " + targetNum + " 的直播报告 sequence 包含 beta12 已移除模块：" + item);
+                            warnings.add("目标 " + targetNum + " 的直播报告 sequence 包含 3.0-beta13 已移除模块：" + item);
                         }
                     }
                 }

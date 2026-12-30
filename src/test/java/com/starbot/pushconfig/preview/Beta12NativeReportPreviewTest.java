@@ -31,14 +31,23 @@ class Beta12NativeReportPreviewTest {
 
     @Test
     void rendersRealBeta12LiveReportPngWithAll48FieldsAndGuardCharts() throws Exception {
-        String beta12Dir = System.getenv("STARBOT_BETA12_DIR");
-        Assumptions.assumeTrue(beta12Dir != null && !beta12Dir.isBlank(),
-                "Set STARBOT_BETA12_DIR to a local StarBot 3.0-beta12 directory to run native painter verification");
-        Path root = Path.of(beta12Dir);
+        String starbotDir = System.getenv("STARBOT_BETA13_DIR");
+        if (starbotDir == null || starbotDir.isBlank()) {
+            starbotDir = System.getenv("STARBOT_BETA12_DIR");
+        }
+        Assumptions.assumeTrue(starbotDir != null && !starbotDir.isBlank(),
+                "Set STARBOT_BETA13_DIR or STARBOT_BETA12_DIR to a local StarBot directory to run native painter verification");
+        Path root = Path.of(starbotDir);
         Path biliJar = root.resolve("plugins").resolve("starbot-bilibili-1.0.0.0-beta.jar");
         Path jiebaJar = root.resolve("plugins-lib").resolve("jieba-analysis-1.0.2.jar");
+        if (!Files.isRegularFile(jiebaJar)) {
+            Path fallbackJieba = Path.of(System.getProperty("user.home"), ".m2", "repository", "com", "huaban", "jieba-analysis", "1.0.2", "jieba-analysis-1.0.2.jar");
+            if (Files.isRegularFile(fallbackJieba)) {
+                jiebaJar = fallbackJieba;
+            }
+        }
         Assumptions.assumeTrue(Files.isRegularFile(biliJar) && Files.isRegularFile(jiebaJar),
-                "Local 3.0-beta12 starbot-bilibili JARs not present; skipping native painter verification");
+                "Local starbot-bilibili or jieba-analysis JAR not present; skipping native painter verification");
 
         try (URLClassLoader pluginLoader = new URLClassLoader(
                 new URL[]{biliJar.toUri().toURL(), jiebaJar.toUri().toURL()},

@@ -31,6 +31,8 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -44,18 +46,18 @@ class PushConfigWebTest {
 
     @Test
     void enforcesOfficialConfigAuthAndInjectsConfigCenterAssets(@TempDir Path tempDir) throws Exception {
-        Path pluginsDir = tempDir.resolve("plugins");
-        Files.createDirectories(pluginsDir);
-        Path configPath = tempDir.resolve("config.json");
+        Path dataDir = tempDir.resolve("data");
+        Files.createDirectories(dataDir);
+        Path configPath = dataDir.resolve("config.json");
         Files.writeString(configPath, "{}", StandardCharsets.UTF_8);
-        Path dsPath = tempDir.resolve("datasource.json");
+        Path dsPath = dataDir.resolve("datasource.json");
         Files.writeString(dsPath, "[]", StandardCharsets.UTF_8);
 
-        ConfigMetaRegistry registry = new ConfigMetaRegistry(pluginsDir);
+        ConfigMetaRegistry registry = new ConfigMetaRegistry(List.of(), Map.of(), Map.of());
         SpringPropertyBridge bridge = new SpringPropertyBridge(registry);
         ConfigService configService = new ConfigService(configPath, registry, bridge, false);
         ConfigEditService editService = new ConfigEditService(configService, bridge);
-        ConfigActionService actionService = new ConfigActionService(registry, bridge, null);
+        ConfigActionService actionService = new ConfigActionService(registry, bridge, null, getClass().getClassLoader());
         String password = "TestPassword1234";
         ConfigWebEndpoint endpoint = new ConfigWebEndpoint(registry, editService, actionService, password, false, false, "");
 
@@ -103,7 +105,7 @@ class PushConfigWebTest {
             String appHtml = appRes.getResponse().getContentAsString(StandardCharsets.UTF_8);
             assertTrue(appHtml.contains("ConfigJsonPluginApp"));
             assertTrue(appHtml.contains("添加开播推送"));
-            assertTrue(appHtml.contains("自动检测转换根目录"));
+            assertTrue(appHtml.contains("自动检测转换"));
             assertTrue(appHtml.contains("showGuardOperateTypeMonthDistributionChart"));
 
             // 2b. No duplicate Config Center tab is registered

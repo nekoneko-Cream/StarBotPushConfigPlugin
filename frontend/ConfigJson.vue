@@ -259,11 +259,11 @@
     <el-dialog custom-class="roundDialog" :title="(isAdd ? '添加' : '编辑') + '开播推送'" center
                :visible.sync="liveOnVisible" :before-close="cancel" @opened="$refs.liveOnMessageText && $refs.liveOnMessageText.focus()">
       <Tip>
-        <span slot="title">占位符模板说明（3.0-beta12）</span>
+        <span slot="title">占位符模板说明（3.0-beta13）</span>
         占位符模板是指用 {} 括起来的内容，在推送消息时会被自动替换为真实内容；@全体成员已升级为下方独立开关（at_all）。<br/>
         <strong>可用的占位符如下：</strong>
         {uname} → 主播昵称，{title} → 直播间标题，{url} → 直播间链接，{cover} → 直播间封面图，{next} → 消息分条，
-        {at=114514} → @指定QQ号，{image_url=链接} → 网络图片，{image_path=路径} → 本地图片，{image_base64=base64字符串} → base64图片
+        {at=114514} → @指定QQ号，{face=表情ID} → QQ表情，{image_url=链接} → 网络图片，{image_path=路径} → 本地图片，{image_base64=base64字符串} → base64图片
       </Tip>
       <el-form label-width="110px" @submit.native.prevent>
         <el-form-item label="@全体成员">
@@ -288,11 +288,11 @@
     <el-dialog custom-class="roundDialog" :title="(isAdd ? '添加' : '编辑') + '下播推送'" center
                :visible.sync="liveOffVisible" :before-close="cancel" @opened="$refs.liveOffMessageText && $refs.liveOffMessageText.focus()">
       <Tip>
-        <span slot="title">占位符模板说明（3.0-beta12）</span>
+        <span slot="title">占位符模板说明（3.0-beta13）</span>
         占位符模板是指用 {} 括起来的内容，在推送消息时会被自动替换为真实内容；@全体成员已升级为下方独立开关（at_all）。<br/>
         <strong>可用的占位符如下：</strong>
         {uname} → 主播昵称，{time} → 直播总时长，{hours}/{minutes}/{seconds} → 时/分/秒，{next} → 消息分条，
-        {at=114514} → @指定QQ号，{image_url=链接} → 网络图片，{image_path=路径} → 本地图片，{image_base64=base64字符串} → base64图片
+        {at=114514} → @指定QQ号，{face=表情ID} → QQ表情，{image_url=链接} → 网络图片，{image_path=路径} → 本地图片，{image_base64=base64字符串} → base64图片
       </Tip>
       <el-form label-width="100px" @submit.native.prevent>
         <el-form-item label="@全体成员">
@@ -314,8 +314,8 @@
     <el-dialog custom-class="roundDialog starbot-report-dialog" :title="(isAdd ? '添加' : '编辑') + '直播报告'" center
                :visible.sync="liveReportVisible" :before-close="cancel">
       <Tip>
-        <span slot="title">3.0-beta12 直播报告</span>
-        选择分类设置需要显示的数据、榜单和图表（已适配 beta12 全部 8 个分组、48 项设置与大航海开通类型分布图）。榜单人数可设为 0～20，默认前 5 名，0 表示关闭。
+        <span slot="title">3.0-beta13 直播报告</span>
+        选择分类设置需要显示的数据、榜单和图表（已适配 beta13 全部 8 个分组、48 项设置与大航海开通类型分布图）。榜单人数可设为 0～20，默认前 5 名，0 表示关闭。
       </Tip>
       <el-alert v-if="reportRankingAdjustments.length" type="warning" :closable="false" show-icon
                 :title="'原配置的榜单人数超过 20：' + reportRankingAdjustments.map(item => item.label + ' ' + item.value + ' 人').join('、') + '。本次编辑已调整为 20 人，点击保存才写入配置；关闭不会改动原配置。'"
@@ -390,9 +390,9 @@
     <!-- Full Native Live Report Preview Dialog -->
     <el-dialog custom-class="roundDialog starbot-full-report-dialog" title="预览直播报告" center
                :visible.sync="fullReportVisible" append-to-body>
-      <p class="full-report-note">使用模拟数据，直接调用 StarBot 3.0-beta12 原生画师生成 PNG 图片。按当前开关、榜单人数和模块顺序展示，预览不会保存或应用配置。</p>
+      <p class="full-report-note">使用模拟数据，直接调用 StarBot 3.0-beta13 原生画师生成 PNG 图片。按当前开关、榜单人数和模块顺序展示，预览不会保存或应用配置。</p>
       <p class="full-report-note" role="status">{{ reportPreviewError || (reportPreviewPending ? '正在生成原生预览…' : '修改停止 150ms 后自动更新预览。') }}</p>
-      <el-image v-if="fullReportPreviewUrl" :src="fullReportPreviewUrl" alt="StarBot 3.0-beta12 原生直播报告预览"/>
+      <el-image v-if="fullReportPreviewUrl" :src="fullReportPreviewUrl" alt="StarBot 3.0-beta13 原生直播报告预览"/>
       <p v-else>{{ reportPreviewError || '正在生成完整报告…' }}</p>
       <span slot="footer">
         <el-button icon="el-icon-full-screen" :disabled="!fullReportPreviewUrl" @click="openFullscreenPreview" plain>全屏预览</el-button>
@@ -417,7 +417,7 @@
         </div>
       </div>
       <div class="sb-fs-body" :class="'is-' + fsMode" @click.self="closeFullscreenPreview">
-        <img v-if="fullReportPreviewUrl" :src="fullReportPreviewUrl" alt="StarBot 3.0-beta12 原生直播报告全屏预览">
+        <img v-if="fullReportPreviewUrl" :src="fullReportPreviewUrl" alt="StarBot 3.0-beta13 原生直播报告全屏预览">
         <p v-else class="sb-fs-empty">{{ reportPreviewError || '正在生成完整报告…' }}</p>
       </div>
     </div>
@@ -426,12 +426,12 @@
     <el-dialog custom-class="roundDialog" :title="(isAdd ? '添加' : '编辑') + '动态推送'" :before-close="cancel" center
                :visible.sync="dynamicUpdateVisible" @opened="$refs.dynamicUpdateMessageText && $refs.dynamicUpdateMessageText.focus()">
       <Tip>
-        <span slot="title">占位符模板说明（3.0-beta12）</span>
+        <span slot="title">占位符模板说明（3.0-beta13）</span>
         占位符模板是指用 {} 括起来的内容，在推送消息时会被自动替换为真实内容；@全体成员已升级为下方独立开关（at_all）。<br/>
         <strong>可用的占位符如下：</strong>
         {uname} → 主播昵称，{action} → 动态操作类型（发表了新动态、转发了新动态、投稿了新视频…），
         {url} → 动态链接，{picture} → 动态图片，{next} → 消息分条，
-        {at=114514} → @指定QQ号，{image_url=链接} → 网络图片，{image_path=路径} → 本地图片，{image_base64=base64字符串} → base64图片
+        {at=114514} → @指定QQ号，{face=表情ID} → QQ表情，{image_url=链接} → 网络图片，{image_path=路径} → 本地图片，{image_base64=base64字符串} → base64图片
       </Tip>
       <el-form label-width="120px" @submit.native.prevent>
         <el-form-item label="@全体成员">
@@ -915,9 +915,9 @@ export default {
       if (!silent) {
         const label = sourceFilename ? ('「' + sourceFilename + '」') : ''
         const message = result.version === 2
-          ? ('已自动将 2.0 配置' + label + '转换为 3.0-beta12 格式（共 ' + result.users.length + ' 位主播），点击顶部“保存并应用”即可生效')
+          ? ('已自动将 2.0 配置' + label + '转换为 3.0-beta13 格式（共 ' + result.users.length + ' 位主播），点击顶部“保存并应用”即可生效')
           : result.upgradedLegacyV3
-            ? ('已自动将旧版 3.0 配置' + label + '升级为 3.0-beta12 格式（共 ' + result.users.length + ' 位主播），点击顶部“保存并应用”即可生效')
+            ? ('已自动将旧版 3.0 配置' + label + '升级为 3.0-beta13 格式（共 ' + result.users.length + ' 位主播），点击顶部“保存并应用”即可生效')
             : ('3.0 配置' + label + '导入成功（共 ' + result.users.length + ' 位主播）~')
         const warnings = result.warnings || []
         if (warnings.length) {

@@ -364,7 +364,7 @@ function cleanBeta12ReportModules (rawModules, warnings) {
     if (modules.sequence.length !== before) removedAny = true
   }
   if (removedAny && warnings) {
-    warnings.push('已自动清理 3.0-beta12 已移除的点赞/分享分析报告字段（likeAnalysis / shareAnalysis）')
+    warnings.push('已自动清理 3.0-beta13 已移除的点赞/分享分析报告字段（likeAnalysis / shareAnalysis）')
   }
   return modules
 }
@@ -439,7 +439,7 @@ function validateSection (section, key, path, legacy = true) {
 function warnReport (report, warnings) {
   if (!report) return
   for (const field of ['logo', 'logo_base64', 'guard_diagram']) {
-    if (report[field]) warnings.push('3.0-beta12 直播报告不支持旧版 ' + field + ' 字段，已忽略')
+    if (report[field]) warnings.push('3.0-beta13 直播报告不支持旧版 ' + field + ' 字段，已忽略')
   }
 }
 
@@ -683,7 +683,7 @@ function nativeToEditor (users, warnings, options = {}) {
     return up
   })
   if (migratedEventCount > 0) {
-    warnings.push('检测到旧版 StarBot 3.0 的 event 字段格式，已自动将 ' + migratedEventCount + ' 条消息升级为 3.0-beta12 的 handler 字段')
+    warnings.push('检测到旧版 StarBot 3.0 的 event 字段格式，已自动将 ' + migratedEventCount + ' 条消息升级为 3.0-beta13 的 handler 字段')
   }
   if (cleanedEventCount > 0) {
     warnings.push('已自动清理 ' + cleanedEventCount + ' 条消息中冗余的旧版 event 字段')

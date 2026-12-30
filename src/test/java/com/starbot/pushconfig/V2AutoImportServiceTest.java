@@ -341,4 +341,64 @@ class V2AutoImportServiceTest {
         JSONArray merged = JSON.parseArray(Files.readString(dsPath, StandardCharsets.UTF_8));
         assertEquals(3, merged.size(), "Merged datasource.json must contain both original users plus incoming user");
     }
+
+    @Test
+    void beta13DataDirectoryWatcherCreatesDataDirAndConvertsBothRootAndDataV2Files(@TempDir Path tempDir) throws Exception {
+        // Simulate StarBot 3.0-beta13 default layout: data/datasource.json (data/ not yet created at startup)
+        Path dataDir = tempDir.resolve("data");
+        Path dsPath = dataDir.resolve("datasource.json");
+        Path rootV2 = tempDir.resolve("推送配置.json");
+        Path dataV2 = dataDir.resolve("推送配置.json");
+        assertFalse(Files.exists(dataDir));
+
+        StarBotCoreProperties coreProps = new StarBotCoreProperties();
+        assertEquals("data/datasource.json", coreProps.getDatasource().getJsonPath(),
+                "StarBot 3.0-beta13 default datasource jsonPath must be data/datasource.json");
+        coreProps.getDatasource().setJsonPath(dsPath.toString());
+
+        StarBotPushConfigProperties pluginProps = new StarBotPushConfigProperties();
+        pluginProps.getV2Import().setEnabled(true);
+        pluginProps.getV2Import().setAutoConvertDatasource(true);
+        // Test explicit root + data/datasource.json: startOrRestartWatcher must create missing data/ dir cleanly
+        pluginProps.getV2Import().setSourceFile(rootV2.toString());
+
+        PushConfigMigrationService migration = new PushConfigMigrationService();
+        PushDataSourceService dsService = new PushDataSourceService(coreProps, pluginProps, migration, null, null, null, null);
+        V2AutoImportService autoImport = new V2AutoImportService(pluginProps, migration, dsService);
+
+        autoImport.startOrRestartWatcher();
+        try {
+            assertTrue(Files.isDirectory(dataDir), "Watcher startup must create missing data/ directory so data/datasource.json is watched");
+            assertTrue(autoImport.getStatus().getBooleanValue("watcherRunning"));
+
+            // Drop 2.0 file in root -> converts to data/datasource.json and deletes root file
+            Files.writeString(rootV2, SINGLE_BOT_V2, StandardCharsets.UTF_8);
+            long deadline = System.currentTimeMillis() + 6000;
+            while (System.currentTimeMillis() < deadline && Files.exists(rootV2)) {
+                Thread.sleep(150);
+            }
+            assertFalse(Files.exists(rootV2), "Root 推送配置.json must convert and be deleted");
+            assertTrue(Files.isRegularFile(dsPath), "data/datasource.json must be written");
+            assertEquals("22637261", JSON.parseArray(Files.readString(dsPath)).getJSONObject(0).getString("uid"));
+
+            // Drop legacy V3 event file directly into data/datasource.json -> watcher upgrades it in place
+            String legacyEventDs = """
+                    [{"uid":"777777","platform":"bilibili","targets":[{"platform":"qq-onebot","type":1,"num":"12345","messages":[{"event":"com.starlwr.bot.bilibili.event.live.BilibiliLiveOnEvent","params":{"message":"hi"}}]}]}]
+                    """;
+            Files.writeString(dsPath, legacyEventDs, StandardCharsets.UTF_8);
+            deadline = System.currentTimeMillis() + 6000;
+            while (System.currentTimeMillis() < deadline && migration.hasLegacyV3EventFormat(Files.readString(dsPath))) {
+                Thread.sleep(150);
+            }
+            assertFalse(migration.hasLegacyV3EventFormat(Files.readString(dsPath)), "data/datasource.json watcher must auto-upgrade legacy V3 event format");
+
+            // Also verify bare relative filename candidate includes data/推送配置.json alongside root/推送配置.json
+            pluginProps.getV2Import().setSourceFile("推送配置.json");
+            Map<String, Path> candidates = autoImport.resolveSourceCandidates();
+            assertEquals(2, candidates.size());
+            assertEquals(dataV2.toAbsolutePath().normalize(), candidates.get(V2AutoImportService.KEY_DATA_SOURCE_FILE));
+        } finally {
+            autoImport.shutdown();
+        }
+    }
 }

@@ -469,9 +469,9 @@ public class PushConfigMigrationService {
         for (String unsupported : List.of("logo", "logo_base64", "guard_diagram")) {
             Object val = report.get(unsupported);
             if (val instanceof String s && StringUtils.isNotBlank(s)) {
-                warnings.add("StarBot 3.0-beta12 直播报告不支持 2.0 的 " + unsupported + " 配置，已跳过迁移");
+                warnings.add("StarBot 3.0-beta13 直播报告不支持 2.0 的 " + unsupported + " 配置，已跳过迁移");
             } else if (val instanceof Boolean b && b) {
-                warnings.add("StarBot 3.0-beta12 直播报告不支持 2.0 的 " + unsupported + " 配置，已跳过迁移（beta12 可改用大航海开通类型分布图）");
+                warnings.add("StarBot 3.0-beta13 直播报告不支持 2.0 的 " + unsupported + " 配置，已跳过迁移（可改用大航海开通类型分布图）");
             }
         }
 
@@ -634,7 +634,7 @@ public class PushConfigMigrationService {
         }
 
         if (migratedEventCount > 0) {
-            warnings.add("检测到旧版 StarBot 3.0 的 event 字段格式，已自动将 " + migratedEventCount + " 条消息升级为 3.0-beta12 的 handler 字段");
+            warnings.add("检测到旧版 StarBot 3.0 的 event 字段格式，已自动将 " + migratedEventCount + " 条消息升级为 3.0-beta13 的 handler 字段");
         }
         if (cleanedRedundantEventCount > 0) {
             warnings.add("已自动清理 " + cleanedRedundantEventCount + " 条消息中冗余的旧版 event 字段");
@@ -675,8 +675,8 @@ public class PushConfigMigrationService {
             }
         }
         if (!removedKeysFound.isEmpty()) {
-            warnings.add("检测到 StarBot 3.0-beta12 已移除的旧版直播报告字段（" + String.join(", ", removedKeysFound) + "），"
-                    + (stripRemovedBeta10Fields ? "已自动清理以适配 beta12" : "建议移除以保持与 beta12 一致"));
+            warnings.add("检测到 StarBot 3.0-beta13 已移除的旧版直播报告字段（" + String.join(", ", removedKeysFound) + "），"
+                    + (stripRemovedBeta10Fields ? "已自动清理以适配 beta13" : "建议移除以保持与 beta13 一致"));
         }
 
         if (modules.containsKey("sequence") && modules.get("sequence") != null) {
@@ -697,7 +697,7 @@ public class PushConfigMigrationService {
                 }
             }
             if (!removedSeq.isEmpty()) {
-                warnings.add("检测到 StarBot 3.0-beta12 已移除的直播报告顺序项（" + String.join(", ", removedSeq) + "），"
+                warnings.add("检测到 StarBot 3.0-beta13 已移除的直播报告顺序项（" + String.join(", ", removedSeq) + "），"
                         + (stripRemovedBeta10Fields ? "已自动从 sequence 中移除" : "运行时将被 BilibiliLiveReportPainter 忽略"));
             }
             modules.put("sequence", cleaned);

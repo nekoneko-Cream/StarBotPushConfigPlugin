@@ -1,6 +1,6 @@
-# StarBotPushConfigPlugin (StarBot 3.0-beta12)
+# StarBotPushConfigPlugin (StarBot 3.0-beta13)
 
-专为官方 **StarBot 3.0-beta12**（`starbot-core:3.0.0.0`、`starbot-bilibili:1.0.0.0-beta`）开发的推送配置可视化管理、原生直播报告全景预览与 StarBot 2.0 自动转换插件。
+专为官方 **StarBot 3.0-beta13**（`starbot-core:3.0.0.0`、`starbot-bilibili:1.0.0.0-beta`，Spring Boot `4.2.0`）开发的推送配置可视化管理、原生直播报告全景预览与 StarBot 2.0 自动转换插件。
 
 - **作者**：`Claude opus 5.5+Gemini 4 Neon`
 - **协议**：GNU Affero General Public License v3.0 ([LICENSE](LICENSE))
@@ -14,24 +14,29 @@
 2. **主播实时总览与快速筛选**
    - 顶部展示 **在册主播（含停用）**、**正在直播**、**已启用主播** 三项统计，点击卡片即可快速筛选下方主播列表；同时支持按昵称 / UID / 群号 / QQ 搜索与一键折叠。
    - 直播状态优先读取 StarBot 实时直播间连接状态，未连接时回退查询 B 站接口并缓存 60 秒；页签同步显示当前直播人数徽标。
-3. **根目录 StarBot 2.0 `推送配置.json` 自动检测转换 + 拖拽转换**
-   - **无需额外目录、无需备份**：将 StarBot 2.0 的 `推送配置.json` 直接放入 StarBot 根目录，插件在启动加载数据源前及运行期间自动转换为 3.0-beta12 格式写入 `datasource.json` 并删除原 2.0 文件，由 StarBot 官方自动热重载。
-   - 页面内置开关控制是否自动检测根目录 `推送配置.json` 及 2.0 格式 `datasource.json`，并支持**直接拖拽文件到页面自动转换载入**。
-   - 2.0 群推送中的 `{atall}` 自动转为 beta12 原生 `at_all: true` 开关并清理消息开头多余 `{atall}\n`；多机器人 2.0 配置自动弹窗提示填写各机器人发送平台映射。
-4. **完整适配 StarBot 3.0-beta12 推送规则与原生直播报告全景预览**
-   - 适配 beta12 `String` 类型长 UID / 群号（无损保留 16 位长 UID）、动态发现已注册发送平台与事件处理器。
-   - 支持开播推送（`at_all`、`message`、`reconnect_message`）、下播推送（`at_all`、`message`）、直播报告（全部 8 组 48 项设置，包含 beta12 新增的大航海开通类型按月/按人数分布图，自动清理 beta10 已移除的点赞/分享字段）、动态推送（`at_all`、`message`、`only_self_origin`、10 种动态类型白名单/黑名单），并无损保留自定义处理器。
-   - **原生直播报告预览与全屏全景总览**：直接调用已安装的 beta12 `BilibiliLiveReportPainter` 渲染真实 PNG 预览；点击「全屏预览」可进入整屏 **全景总览**（智能按空白缝隙分栏并排展示整份长报告，一屏看清全部模块），并支持切换「整张长图」「逐段细看」、浏览器全屏与图片下载。
+3. **StarBot 2.0 `推送配置.json` 自动检测转换 + 拖拽转换**
+   - **无需额外目录、无需备份**：将 StarBot 2.0 的 `推送配置.json` 放入 StarBot 根目录或 `data/` 目录，插件在启动加载数据源前及运行期间自动转换为 3.0-beta13 格式写入 `data/datasource.json`（兼容自定义路径）并删除原 2.0 文件，由 StarBot 官方自动热重载。
+   - 页面内置开关控制是否自动检测 `推送配置.json` 及旧版 `data/datasource.json`（含 2.0 格式与早期 3.0 `event` 字段格式），并支持**直接拖拽文件到页面自动转换载入**。
+   - 2.0 群推送中的 `{atall}` 自动转为原生 `at_all: true` 开关并清理消息开头多余 `{atall}\n`；多机器人 2.0 配置自动弹窗提示填写各机器人发送平台映射。
+4. **完整适配 StarBot 3.0-beta13 推送规则与原生直播报告全景预览**
+   - 适配 `String` 类型长 UID / 群号（无损保留 16 位长 UID）、动态发现已注册发送平台与事件处理器，与 `beta13` `StarBotPluginPreparation` 运行库校验完全对齐（零额外依赖下载）。
+   - 支持开播推送（`at_all`、`message`、`reconnect_message`）、下播推送（`at_all`、`message`）、直播报告（全部 8 组 48 项设置，包含大航海开通类型按月/按人数分布图，自动清理 beta10 已移除的点赞/分享字段）、动态推送（`at_all`、`message`、`only_self_origin`、10 种动态类型白名单/黑名单），并无损保留自定义处理器。
+   - **原生直播报告预览与全屏全景总览**：直接调用已安装的 `BilibiliLiveReportPainter` 渲染真实 PNG 预览；点击「全屏预览」可进入整屏 **全景总览**（智能按空白缝隙分栏并排展示整份长报告，一屏看清全部模块），并支持切换「整张长图」「逐段细看」、浏览器全屏与图片下载。
 
 ## 安装与使用
 
-1. 从 [Releases](https://github.com/nekoneko-Cream/StarBotPushConfigPlugin/releases) 下载 `starbot-push-config-plugin-1.0.3.jar`，放入 StarBot 3.0-beta12 的 `plugins/` 目录。
+1. 从 [Releases](https://github.com/nekoneko-Cream/StarBotPushConfigPlugin/releases) 下载 `starbot-push-config-plugin-1.0.4.jar`，放入 StarBot 3.0-beta13 的 `plugins/` 目录（升级前请先删除旧版本 JAR，避免重复加载）。
 2. 重启 StarBot，打开官方配置中心（默认 `http://127.0.0.1:7827/config`），登录后点击顶部 **「推送配置」** 即可使用（若浏览器缓存旧页请 `Ctrl+F5` 刷新）。
 3. 如需从 StarBot 2.0 迁移：
-   - 直接将 2.0 的 `推送配置.json` 放入 StarBot 根目录即可自动转换并生效；
+   - 直接将 2.0 的 `推送配置.json` 放入 StarBot 根目录或 `data/` 目录即可自动转换写入 `data/datasource.json` 并生效；
    - 或在「推送配置」页面直接把 `推送配置.json` 拖入转换区查看后再点击「保存并应用」。
 
 ## 更新日志
+
+### v1.0.4
+- 适配：**StarBot 3.0-beta13** 全量适配：升级构建至 Spring Boot `4.2.0` 并对齐 `beta13` 核心运行库（`dependency.json` 0 缺失依赖、0 版本冲突，零额外 `plugins-lib` 下载）。
+- 适配：默认数据源路径同步更新为 `data/datasource.json`；2.0 自动检测同时支持将 `推送配置.json` 放在 StarBot 根目录或 `data/` 目录，并自动创建缺失的 `data/` 目录确保监听生效。
+- 优化：保留升级前的 2.0 自动转换开关设置（自动兼容读取旧版根目录 `.push-config-editor/v2-settings.json`）；前端状态栏与提示动态显示实际数据源路径；点击 `beta13` 禁用态插件页签时不再误关闭「推送配置」页签；占位符提示补充 `{face=表情ID}`。
 
 ### v1.0.3
 - 修复：在自动转换设为「合并（`merge`）」模式时，若现有 `datasource.json` 转换失败、语法损坏或仍为未转换的 2.0 格式，原实现会静默按空配置处理，进而覆盖现有 `datasource.json` 并删除导入源文件的问题。现在会严格中止合并，完整保留现有 `datasource.json` 与导入源文件。
@@ -61,7 +66,7 @@
 mvn -B clean package
 ```
 
-产物位于 `target/starbot-push-config-plugin-1.0.3.jar`。
+产物位于 `target/starbot-push-config-plugin-1.0.4.jar`。
 
 ### 重新编译前端页面（可选，需 Node 18+）
 
